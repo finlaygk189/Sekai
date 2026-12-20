@@ -709,7 +709,12 @@
   #om-np .om-np-vol{display:flex;align-items:center;gap:4px;margin-left:6px;flex:1;min-width:90px;font-size:12px}
   #om-np .om-np-vol input{flex:1;min-width:60px;width:auto;height:auto;margin:0;accent-color:var(--r-accent,#c8dd9b)}
   #om-np a:hover{text-decoration:underline}
-  body:has(.reader-panel-backdrop) #om-np{display:none}`;
+  body:has(.reader-panel-backdrop) #om-np{display:none}
+  #om-np .om-np-hide{position:absolute;top:-10px;right:-10px;width:26px;height:26px;padding:0;border-radius:50%;font:13px/1 system-ui,sans-serif;color:inherit;background:var(--r-surface,#202123);border:1px solid var(--r-border,#ffffff33);box-shadow:0 2px 8px #0006;cursor:pointer;z-index:2}
+  #om-np .om-np-hide:hover{border-color:var(--r-accent,#c8dd9b)}
+  /* Hidden player: still on the page (YouTube stops if its player leaves the screen), just invisible. */
+  #om-np.mini{opacity:0;pointer-events:none;transform:translateY(16px) scale(.5);transform-origin:bottom left}
+  #om-np{transition:opacity .18s,transform .18s}`;
   const style = document.createElement('style');
   style.textContent = css;
   document.head.appendChild(style);
@@ -723,7 +728,28 @@
   corner.id = 'om-np'; corner.className = 'om-hidden';
   corner.innerHTML = `<div class="om-np-video"></div><div class="om-np-art"></div><div class="om-np-text"></div>
     <div class="om-np-ctrl"><button type="button" data-c="prev" title="Previous" aria-label="Previous track">⏮</button><button type="button" data-c="toggle" class="om-np-play" title="Play/pause" aria-label="Play or pause">⏸</button><button type="button" data-c="next" title="Next" aria-label="Next track">⏭</button>
-    <span class="om-np-vol" title="Volume">🔊<input type="range" min="0" max="100" step="1" aria-label="Music volume"></span></div>`;
+    <span class="om-np-vol" title="Volume">🔊<input type="range" min="0" max="100" step="1" aria-label="Music volume"></span></div>
+    <button type="button" class="om-np-hide" title="Hide the player (the music keeps playing; ♪ brings it back)" aria-label="Hide the player">✕</button>`;
+  const MINI_KEY = 'sekai:np-mini';
+  let npMini = false; try { npMini = localStorage.getItem(MINI_KEY) === '1'; } catch { /* private mode */ }
+  const setMini = on => {
+    npMini = on;
+    try { localStorage.setItem(MINI_KEY, on ? '1' : '0'); } catch { /* ignore */ }
+    corner.classList.toggle('mini', on);
+    liftDock(); render();
+  };
+  corner.classList.toggle('mini', npMini);
+  corner.querySelector('.om-np-hide').addEventListener('click', () => setMini(true));
+  // Phones: the card spans the screen, so the reader's buttons (bottom right) sit above it instead of on it.
+  const liftDock = () => {
+    const r = corner.getBoundingClientRect();
+    const shown = !corner.classList.contains('om-hidden') && !npMini && r.height > 0 && innerWidth <= 760;
+    if (shown) document.documentElement.style.setProperty('--om-np-lift', `${Math.round(r.height + 10)}px`);
+    else document.documentElement.style.removeProperty('--om-np-lift');
+  };
+  new MutationObserver(liftDock).observe(corner, { attributes: true, attributeFilter: ['class'] });
+  if (window.ResizeObserver) new ResizeObserver(liftDock).observe(corner);
+  addEventListener('resize', liftDock);
   corner.querySelector('.om-np-ctrl').addEventListener('click', e => { const b = e.target.closest('button[data-c]'); if (b) control(b.dataset.c); });
   const volInput = corner.querySelector('.om-np-vol input');
   volInput.value = String(cfg.volume ?? 60);
@@ -748,6 +774,7 @@
     const inReader = !!st.titleId;
     const show = inReader && cfg.enabled && (!!st.now || !!st.playingProvider || !!titleCfg()?.tracks?.length);
     corner.classList.toggle('om-hidden', !show);
+    btn.title = npMini && show ? 'The mini player is hidden. Open this and tick Show the mini player to bring it back.' : '';
     const playBtn = corner.querySelector('.om-np-play');
     const playing = !!st.playingMood && !st.paused;
     if (playBtn.textContent !== (playing ? '⏸' : '▶')) playBtn.textContent = playing ? '⏸' : '▶';
@@ -775,6 +802,7 @@
     btn.classList.toggle('on', !!st.playingMood);
     btn.textContent = st.playingMood ? `♪ ${MOOD_LABEL[st.playingMood]}` : '♪ Music';
     if (panel.classList.contains('om-hidden')) return;
+    const miniRow = `<label class="chk"><input type="checkbox" data-a="show-player" ${npMini ? '' : 'checked'}> Show the mini player</label>`;
     const p = provider(), t = titleCfg();
     let h = `<h3>Soundtrack</h3><div class="row">${['spotify', 'youtube'].map(x => `<button data-provider="${x}" class="${p === x ? 'sel' : ''}">${PROVIDER_LABEL[x]}</button>`).join('')}</div>`;
     const err = sessionStorage.getItem('omnireader:spotify-error');
@@ -792,7 +820,7 @@
     if (p === 'youtube') h += `<p>Plays in a small YouTube player in the bottom-left corner. With YouTube Premium, sign in at youtube.com in this browser and it plays without ads. Some videos can't be played outside YouTube; those are skipped.</p>`;
     h += `<label class="chk"><input type="checkbox" data-k="enabled" ${cfg.enabled ? 'checked' : ''}> Play music while reading</label>
     <label class="chk"><input type="checkbox" data-k="autoPick" ${cfg.autoPick ? 'checked' : ''}> Find each series' soundtrack automatically</label>
-    <label class="chk"><input type="checkbox" data-k="auto" ${cfg.auto ? 'checked' : ''}> Follow the mood of the pages automatically</label>`;
+    <label class="chk"><input type="checkbox" data-k="auto" ${cfg.auto ? 'checked' : ''}> Follow the mood of the pages automatically</label>${miniRow}`;
     h += `<h4>Mood</h4><div class="row">${MOODS.map(m => `<button data-mood="${m}" class="${st.mood === m ? 'sel' : ''}">${MOOD_LABEL[m]}</button>`).join('')}
       ${st.manual && cfg.auto ? '<button data-a="resume-auto">Back to auto</button>' : ''}<button data-a="pause">Pause</button></div>`;
     if (st.detected && cfg.auto) h += `<p>Pages look: ${esc(st.detected)}${st.manual ? ' (auto paused, you picked a mood)' : ''}</p>`;
@@ -826,6 +854,7 @@
   }
 
   panel.addEventListener('change', e => {
+    if (e.target.dataset.a === 'show-player') { setMini(!e.target.checked); return; }
     const k = e.target.dataset.k, tr = e.target.dataset.track;
     if (k === 'autoPick') { cfg.autoPick = e.target.checked; save(); if (cfg.autoPick) { tried.delete(`${provider()}:${st.titleId}`); autoPick(); } render(); }
     else if (k === 'enabled' || k === 'auto') {

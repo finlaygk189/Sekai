@@ -83,7 +83,13 @@
     /* Phones: Home, Discover, Anime, Library and More in the bar; everything else in the More sheet. */
     @media(max-width:760px){.mobile-nav .nav-item[data-om-tab="anime"]{display:flex}
       .mobile-nav .nav-item[href="/sources"],.mobile-nav .nav-item[href="/downloads"],.mobile-nav .nav-item[href="/settings"]{display:none}
-      .mobile-nav .om-more-btn{display:flex}}
+      .mobile-nav .om-more-btn{display:flex}
+      /* The bar was laid out for six buttons; share the width evenly between the ones shown. */
+      .mobile-nav{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);min-height:62px;padding:5px 6px}
+      .mobile-nav .nav-item,.mobile-nav .om-more-btn{min-height:50px;padding:5px 2px;border-radius:22px;color:var(--muted)}
+      .mobile-nav .om-more-btn{flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:11px;line-height:1.2;margin:0}
+      .mobile-nav .om-more-btn>svg{width:20px;height:20px;flex:none}
+      .mobile-nav .nav-item.active{background:var(--accent-soft,rgba(232,168,110,.14));color:var(--accent)}}
     .om-sheet-bg{position:fixed;inset:0;z-index:200;background:rgba(0,0,0,.55);backdrop-filter:blur(2px)}
     .om-sheet{position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:201;padding:16px 14px 14px;border:1px solid var(--border);border-radius:22px;background:var(--surface);box-shadow:0 20px 60px rgba(0,0,0,.5)}
     .om-sheet h2{margin:0 4px 12px;font-size:14px;color:var(--muted);font-weight:600;letter-spacing:.04em;text-transform:uppercase}

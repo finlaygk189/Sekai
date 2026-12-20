@@ -509,13 +509,20 @@ export function createAniList(db: DB, dataDir: string, production: boolean, _ori
   // Jacks-Omnireader: Friends. People you follow on AniList, what they've been up to, and what you share.
   router.get('/friends', async (req, res) => {
     const token = tokenFor(connection(req));
-    const data = await cached(`friends:${connection(req)}`, 10 * 60_000, async () => {
+    if (req.query.fresh) infoCache.delete(`friends:${connection(req)}`); // the Refresh button
+    const data = await cached(`friends:${connection(req)}`, 3 * 60_000, async () => {
       const viewer = (await graph('query{Viewer{id}}', {}, token)).Viewer;
       const following = (await graph(`query($id:Int!){Page(perPage:50){following(userId:$id,sort:USERNAME){id name siteUrl avatar{medium} statistics{anime{count episodesWatched} manga{count chaptersRead}}}}}`, { id: viewer.id }, token)).Page?.following || [];
       if (!following.length) return { following: [], activity: [], shared: [] };
       const ids = following.map((f: any) => f.id);
-      const activity = (await graph(`query($ids:[Int]){Page(perPage:40){activities(userId_in:$ids,type_in:[ANIME_LIST,MANGA_LIST],sort:ID_DESC){
-        ... on ListActivity{id status progress createdAt user{id name avatar{medium}} media{id type format title{english userPreferred} coverImage{large} mediaListEntry{status progress}}}}}}`, { ids }, token)).Page?.activities || [];
+      // Two pages (100 updates) so one busy friend doesn't push everyone else's updates off the list.
+      const activity: any[] = [];
+      for (let page = 1; page <= 2; page++) {
+        const r = (await graph(`query($ids:[Int],$p:Int){Page(page:$p,perPage:50){pageInfo{hasNextPage} activities(userId_in:$ids,type_in:[ANIME_LIST,MANGA_LIST],sort:ID_DESC){
+          ... on ListActivity{id status progress createdAt user{id name avatar{medium}} media{id type format title{english userPreferred} coverImage{large} mediaListEntry{status progress}}}}}}`, { ids, p: page }, token)).Page;
+        activity.push(...(r?.activities || []));
+        if (!r?.pageInfo?.hasNextPage) break;
+      }
       // Shared: titles on your list that the people you follow are into right now.
       const sharedMap = new Map<number, any>();
       for (const a of activity) {

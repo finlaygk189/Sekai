@@ -20,6 +20,10 @@
     .om-fr .person b{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .om-fr .person small{display:block;color:var(--muted);font-size:11px;margin-top:3px}
     .om-fr h2.sec{font-size:17px;margin:0 0 12px}
+    .om-fr h2.om-fr-head{display:flex;align-items:center;gap:10px}
+    .om-fr .om-fr-refresh{margin-left:auto;font:600 12px Inter,system-ui,sans-serif;color:var(--muted);background:var(--surface-raised);border:1px solid var(--border);border-radius:999px;padding:6px 12px;cursor:pointer}
+    .om-fr .om-fr-refresh:hover{color:var(--text);border-color:var(--accent)}
+    .om-fr .om-fr-refresh:disabled{opacity:.6;cursor:default}
     .om-fr .cols{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:28px;align-items:start}
     @media(max-width:1100px){.om-fr .cols{grid-template-columns:1fr}}
     .om-fr .feed{display:flex;flex-direction:column;gap:10px}
@@ -190,11 +194,11 @@
     card.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, true);
 
-  async function anilist(root, sub) {
+  async function anilist(root, sub, fresh) {
     const head = text => { sub(text); return ''; };
     let data;
     await loadOrder();
-    try { data = await api('/api/anilist/friends'); data.following = sortBy(data.following, order.anilist || [], f => f.name); }
+    try { data = await api(`/api/anilist/friends${fresh ? '?fresh=1' : ''}`); data.following = sortBy(data.following, order.anilist || [], f => f.name); }
     catch (error) { root.innerHTML = head("People you follow on AniList.") + `<p class="err">${esc(error.message)}${/connect/i.test(error.message) ? ' <a href="/settings" style="color:var(--accent)">Open Settings</a>' : ''}</p>`; return; }
     if (!root.isConnected) return;
     if (!data.following.length) {
@@ -211,13 +215,18 @@
       <div class="people">${data.following.map(f => `<a class="person" data-key="${esc(f.name)}" href="${esc(f.url)}" target="_blank" rel="noopener"><img src="${esc(f.avatar || '')}" alt=""><b>${esc(f.name)}</b>
         <small>${num(f.episodes)} episodes</small><small>${num(f.chapters)} chapters</small>${moveButtons}</a>`).join('')}</div>
       <div class="cols">
-        <section><h2 class="sec">Recent activity</h2><div class="feed">${data.activity.map(a => `<a class="act" href="${esc(href(a.media))}" ${a.media.type === 'ANIME' ? 'data-go' : ''}>
+        <section><h2 class="sec om-fr-head">Recent activity <button type="button" class="om-fr-refresh" title="Get the latest from AniList">↻ Refresh</button></h2><div class="feed">${data.activity.map(a => `<a class="act" href="${esc(href(a.media))}" ${a.media.type === 'ANIME' ? 'data-go' : ''}>
           <img class="cv" src="${esc(a.media.cover || '')}" alt="" loading="lazy"><p><img class="who" src="${esc(a.user.avatar || '')}" alt=""><b>${esc(a.user.name)}</b> ${verb(a)} <b>${esc(a.media.title)}</b>
           ${a.media.mine ? `<span class="tag">You: ${esc(mine(a.media))}</span>` : ''}<br><small>${ago(a.at)}</small></p></a>`).join('') || '<p class="note">No recent activity.</p>'}</div></section>
         <section><h2 class="sec">On your list too</h2>${data.shared.length ? `<div class="shared">${data.shared.map(m => `<a href="${esc(href(m))}" ${m.type === 'ANIME' ? 'data-go' : ''}>
           <img src="${esc(m.cover || '')}" alt="" loading="lazy"><b>${esc(m.title)}</b><small>${esc(m.people.join(', '))}</small><small>You: ${esc(mine(m))}</small></a>`).join('')}</div>`
           : '<p class="note">Nothing in common in their recent activity yet.</p>'}</section>
       </div>`;
+    root.querySelector('.om-fr-refresh')?.addEventListener('click', async e => {
+      e.preventDefault(); e.stopPropagation();
+      const b = e.currentTarget; b.disabled = true; b.textContent = 'Refreshing…';
+      await anilist(root, sub, true);
+    });
   }
 
   // Steam: who's online or in a game, what they've played in the last two weeks, and games you both have.

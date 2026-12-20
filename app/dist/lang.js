@@ -500,7 +500,7 @@
   (() => {
     let np = null, ro = null;
     const place = () => {
-      const r = np && !np.classList.contains('om-hidden') ? np.getBoundingClientRect() : null;
+      const r = np && !np.classList.contains('om-hidden') && !np.classList.contains('mini') ? np.getBoundingClientRect() : null;
       const root = document.documentElement.style;
       if (r && r.height) root.setProperty('--om-ja-base', `${Math.round(innerHeight - r.top + 10)}px`);
       else root.removeProperty('--om-ja-base');

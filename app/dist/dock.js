@@ -6,7 +6,7 @@
   'use strict';
   const style = document.createElement('style');
   style.textContent = `
-  #om-dock{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:calc(92px + env(safe-area-inset-bottom));z-index:1003;display:flex;flex-direction:column;align-items:flex-end;gap:8px;pointer-events:none}
+  #om-dock{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:calc(92px + env(safe-area-inset-bottom) + var(--om-np-lift,0px));transition:bottom .18s;z-index:1003;display:flex;flex-direction:column;align-items:flex-end;gap:8px;pointer-events:none}
   #om-dock *{pointer-events:auto}
   #om-dock .om-pop{max-height:calc(100dvh - 330px);overflow:auto;overscroll-behavior:contain}
   body:has(.reader-panel-backdrop) #om-dock{display:none}`;
