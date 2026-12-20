@@ -3,6 +3,7 @@
 Changes in Sekai (formerly Jacks-Omnireader), newest first. The base is OmniReader 3.0.8 by TheProPizza.
 
 ## 2026-12-20
+- **New chapter and episode alerts on your phone:** when a manga in your library gets a new chapter, or a show you're watching airs an episode, Sekai sends a notification through ntfy. Yotei turns this on and hands over its ntfy topic (`PUT /api/yotei/alerts` with the key in `data/yotei-token`), so the alerts arrive alongside Yotei's reminders. Only the server owner's library and list count, and chapter names are left out to avoid spoilers.
 - **Hide the mini player:** the ✕ on the music card hides it while the music keeps playing; ♪ Music → "Show the mini player" brings it back, and it stays hidden until you do.
 - **Reader buttons no longer sit on the music card on phones:** ♪ Music, Panels and the rest move up above the card while it's showing.
 - **Friends: more updates and a Refresh button.** Recent activity now loads the last 100 updates from the people you follow (it was 40, so one busy friend could push everyone else off), refreshes every 3 minutes instead of 10, and ↻ Refresh gets the latest straight away.

@@ -17,6 +17,7 @@ import { backupRoutes } from './backups';
 import { librarySync } from './library-sync';
 import { steamRoutes } from './steam';
 import { yoteiSummary } from './yotei';
+import { createPhoneAlerts } from './phone-alerts';
 import { traktRoutes } from './trakt';
 import { serverMode, sekaiInstance, installServerGate, installImport, installUpdater, buildExport } from './server-mode';
 import { discordRoutes } from './discord';
@@ -369,6 +370,9 @@ export function createApp(options: AppOptions = {}) {
   });
   // Sekai: private week summary for Yotei, checked with the key in data/yotei-token (server/yotei.ts).
   app.get('/api/yotei/summary', yoteiSummary(db, dataDir, () => localProfile.current()?.id));
+  // Sekai: phone alerts for new chapters and episodes, switched on and given its ntfy topic by Yotei (server/phone-alerts.ts).
+  const phoneAlerts = createPhoneAlerts(db, dataDir, () => localProfile.current()?.id);
+  app.put('/api/yotei/alerts', express.json({ limit: '4kb' }), phoneAlerts.settingsRoute(join(dataDir, 'yotei-token')));
   app.get('/api/auth/status', (req, res) => res.json({ user: req.user ?? null, setupRequired: false, registrationAllowed: false, bootstrapRequired: false }));
   app.all(['/api/auth/register', '/api/auth/login', '/api/auth/logout'], (_req, res) => res.sendStatus(404));
   const tracking=createAniList(db,dataDir,production,origin,allowLan,req=>canManageSources(req.user!.id,req) && (app.locals.phoneAccess ? app.locals.phoneAccess.isLocalControl(req) : loopback(req.socket.remoteAddress) && ['localhost','127.0.0.1','[::1]'].includes(req.hostname)));
@@ -415,7 +419,7 @@ export function createApp(options: AppOptions = {}) {
   const langApi = langRoutes(db, dataDir, serverMode());
   app.use("/api/lang", langApi.router);
   const chapterUpdates = updatesRoutes(db, {
-    getProvider, remember: rememberChapter, onNew: (uid, titleId, chapters) => { void discord.newChapters(uid, titleId, chapters).catch(() => {}); },
+    getProvider, remember: rememberChapter, onNew: (uid, titleId, chapters) => { void discord.newChapters(uid, titleId, chapters).catch(() => {}); void phoneAlerts.newChapters(uid, titleId, chapters).catch(() => {}); },
     language: (uid, providerId) => readProviders(uid).find((p: any) => p.id === providerId)?.language,
   });
   app.use('/api/updates', chapterUpdates.router);
