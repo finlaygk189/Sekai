@@ -1,3 +1,18 @@
+// Copy text, used by Sekai's copy buttons. Phones only allow the modern clipboard on https pages,
+// so on a plain http address fall back to the older way (a hidden text box).
+window.omCopy = async (text) => {
+  if (navigator.clipboard && window.isSecureContext) {
+    try { await navigator.clipboard.writeText(text); return true; } catch { /* try the old way */ }
+  }
+  const ta = document.createElement('textarea');
+  ta.value = text; ta.setAttribute('readonly', '');
+  ta.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;font-size:16px';
+  document.body.append(ta); ta.focus(); ta.setSelectionRange(0, text.length);
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch { ok = false; }
+  ta.remove();
+  return ok;
+};
 // Jacks-Omnireader: extra sidebar tabs (Anime, Stats) and a tiny router for add-on pages.
 // Add-on pages live after the hash (/#/anime, /#/stats) because OmniReader sends
 // unknown paths back home. Links, reloads and the back button all still work.

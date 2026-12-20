@@ -371,7 +371,7 @@
            <ol class="settings-description" style="line-height:1.8;margin-top:8px"><li>Install <b>Tailscale</b> on this PC (tailscale.com/download) and on your phone (App Store), and sign in with the same account on both.</li>
            <li>Keep Local Access on above. Within a minute, a Tailscale QR code appears here.</li>
            <li>Scan it with your phone while Tailscale is on. It works away from home too.</li></ol></details>`;
-      box.querySelector('[data-copy]')?.addEventListener('click', e => { navigator.clipboard?.writeText(ts[0].url); e.target.textContent = 'Copied'; });
+      box.querySelector('[data-copy]')?.addEventListener('click', e => { window.omCopy(ts[0].url).then(ok => { e.target.textContent = ok ? 'Copied' : 'Couldn\'t copy'; }); });
       card.append(box);
     } finally { tsBusy = false; }
   });

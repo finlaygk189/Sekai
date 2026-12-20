@@ -125,7 +125,7 @@
         if (settings.bridgeKey && !confirm('Make a new bridge link? The old one stops working, so paste the new one on your PC.')) return;
         try { bridgeLink = (await api('/api/discord/bridge-key', { method: 'POST' })).link; settings.bridgeKey = true; draw(); } catch (error) { draw(error.message, true); }
       }
-      if (e.target.closest('[data-copy]')) { const i = box.querySelector('[data-link]'); i.select(); navigator.clipboard?.writeText(i.value).then(() => draw('Copied'), () => draw('Copy it from the box', true)); }
+      if (e.target.closest('[data-copy]')) { const i = box.querySelector('[data-link]'); i.select(); window.omCopy(i.value).then(ok => ok ? draw('Copied') : draw('Copy it from the box', true)); }
       if (e.target.closest('[data-test]')) { try { const r = await api('/api/discord/test', { method: 'POST' }); draw(r.ok ? 'Test sent. Check the channel.' : 'Discord didn\'t accept the test. Check the webhook.', !r.ok); } catch (error) { draw(error.message, true); } }
     });
   });
