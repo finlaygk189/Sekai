@@ -79,7 +79,7 @@ Each friend gets their own Sekai on your server, with a separate library, passwo
 sudo bash /opt/sekai/deploy/friend.sh add alex    # then: sudo sekai-friend list / password alex / remove alex
 ```
 
-It prints their link (`https://sekai.<tailnet>.ts.net:8443`). Share the `sekai` machine with them in the Tailscale admin (Machines → ⋯ → Share); they install Tailscale, accept, open the link and sign in. "Update now" in your Sekai updates their copies too. Each copy uses about 1 GB of memory.
+It prints their link (`https://sekai.<tailnet>.ts.net:9101`, the next free one for each friend; 8443–8446 and 10000 are Yotei, Kintore, Tabi and the hub). Share the `sekai` machine with them in the Tailscale admin (Machines → ⋯ → Share); they install Tailscale, accept, open the link and sign in. "Update now" in your Sekai updates their copies too. Each copy uses about 1 GB of memory.
 
 ### On a Mac
 

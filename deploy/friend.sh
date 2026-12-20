@@ -6,6 +6,7 @@
 #   sudo sekai-friend list            who has one, their links, and whether each is running
 #   sudo sekai-friend password alex   set a new password for alex
 #   sudo sekai-friend remove alex     stop alex's Sekai (their data is kept; add it to delete it too)
+#   sudo sekai-friend move alex       give alex a new link that can't clash with Yotei, Kintore, Tabi or the hub
 #
 # The first run also installs the `sekai-friend` command, so `sudo bash /opt/sekai/deploy/friend.sh add alex` works too.
 set -euo pipefail
@@ -57,12 +58,27 @@ setpass() {
   (cd "$DIR/app" && as env DATA_DIR="$FRIENDS/$1/data" node --import tsx scripts/set-password.ts < /dev/tty)
 }
 
+# A free secure (https) port for a friend. 8443-8446 and 10000 belong to Yotei, Kintore, Tabi and the hub,
+# so friends start at 9101 and skip anything Tailscale is already serving.
+free_https() {
+  local used p=9101
+  used="$(tailscale serve status --json 2>/dev/null | python3 -c 'import json,sys
+try: d=json.load(sys.stdin)
+except Exception: d={}
+print(" ".join(k.rsplit(":",1)[-1] for k in (d.get("TCP") or {})))' 2>/dev/null) $(grep -hs '^HTTPS_PORT=' "$FRIENDS"/*.env | cut -d= -f2)"
+  while [ $p -le 9199 ]; do
+    case " $used " in *" $p "*) p=$((p + 1)) ;; *) echo $p; return ;; esac
+  done
+  die "No free secure port between 9101 and 9199."
+}
+port_busy() { ss -ltn 2>/dev/null | awk '{print $4}' | grep -q ":$1$"; }
+
 add() {
   local name=$1; valid "$name"; setup
   [ -f "$FRIENDS/$name.env" ] && die "$name already has a Sekai. See: sudo sekai-friend list"
   rm -f "$FRIENDS/$name.env.removed"   # adding someone back reuses their old library
-  local n=1; while grep -qs "^PORT=$((3000 + n))$" "$FRIENDS"/*.env; do n=$((n + 1)); done
-  local port=$((3000 + n)) https=$((8442 + n)) host; host=$(dns)
+  local n=1; while grep -qs "^PORT=$((3000 + n))$" "$FRIENDS"/*.env || port_busy $((3000 + n)); do n=$((n + 1)); done
+  local port=$((3000 + n)) https host; https=$(free_https); host=$(dns)
   mkdir -p "$FRIENDS/$name/data"; chown -R "$OWNER" "$FRIENDS/$name"; chmod 700 "$FRIENDS/$name" "$FRIENDS/$name/data"
   printf 'PORT=%s\nHTTPS_PORT=%s\nDATA_DIR=%s\nAPP_ORIGIN=https://%s:%s\n' "$port" "$https" "$FRIENDS/$name/data" "$host" "$https" > "$FRIENDS/$name.env"
   setpass "$name"
@@ -102,10 +118,25 @@ remove() {
   fi
 }
 
+# Older copies got 8443, 8444…, which Yotei, Kintore and Tabi also use. This gives a friend a free one.
+move() {
+  local name=$1; valid "$name"; [ -f "$FRIENDS/$name.env" ] || die "$name doesn't have a Sekai."
+  local old port https host; old=$(envval "$name" HTTPS_PORT); port=$(envval "$name" PORT); host=$(dns)
+  case "$old" in 8443|8444|8445|8446|10000) ;; *) say "$name is already on $old, which doesn't clash."; echo "Link:  https://$host:$old"; return ;; esac
+  https=$(free_https)
+  sed -i "s/^HTTPS_PORT=.*/HTTPS_PORT=$https/; s#^APP_ORIGIN=.*#APP_ORIGIN=https://$host:$https#" "$FRIENDS/$name.env"
+  tailscale serve --bg --https="$https" "$port" >/dev/null
+  systemctl restart "sekai-friend@$name"
+  say "Moved $name's Sekai"
+  echo "New link:  https://$host:$https   (send it to $name; their old link now belongs to another app)"
+  echo "Then run the setup for the app that uses $old again (Yotei 8443, Kintore 8445, Tabi 8446) so it gets its address back."
+}
+
 case "${1:-}" in
   add) add "${2:-}" ;;
   list) list ;;
   password) valid "${2:-}"; [ -f "$FRIENDS/$2.env" ] || die "$2 doesn't have a Sekai."; setpass "$2"; systemctl restart "sekai-friend@$2" ;;
   remove) remove "${2:-}" "${3:-}" ;;
+  move) move "${2:-}" ;;
   *) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac
