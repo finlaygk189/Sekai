@@ -16,7 +16,7 @@ import { updatesRoutes } from './updates';
 import { backupRoutes } from './backups';
 import { librarySync } from './library-sync';
 import { steamRoutes } from './steam';
-import { yoteiSummary } from './yotei';
+import { yoteiSummary, yoteiToday } from './yotei';
 import { createPhoneAlerts } from './phone-alerts';
 import { traktRoutes } from './trakt';
 import { serverMode, sekaiInstance, installServerGate, installImport, installUpdater, buildExport } from './server-mode';
@@ -373,6 +373,7 @@ export function createApp(options: AppOptions = {}) {
   // Sekai: phone alerts for new chapters and episodes, switched on and given its ntfy topic by Yotei (server/phone-alerts.ts).
   const phoneAlerts = createPhoneAlerts(db, dataDir, () => localProfile.current()?.id);
   app.put('/api/yotei/alerts', express.json({ limit: '4kb' }), phoneAlerts.settingsRoute(join(dataDir, 'yotei-token')));
+  app.get('/api/yotei/today', yoteiToday(dataDir, () => localProfile.current()?.id));
   app.get('/api/auth/status', (req, res) => res.json({ user: req.user ?? null, setupRequired: false, registrationAllowed: false, bootstrapRequired: false }));
   app.all(['/api/auth/register', '/api/auth/login', '/api/auth/logout'], (_req, res) => res.sendStatus(404));
   const tracking=createAniList(db,dataDir,production,origin,allowLan,req=>canManageSources(req.user!.id,req) && (app.locals.phoneAccess ? app.locals.phoneAccess.isLocalControl(req) : loopback(req.socket.remoteAddress) && ['localhost','127.0.0.1','[::1]'].includes(req.hostname)));

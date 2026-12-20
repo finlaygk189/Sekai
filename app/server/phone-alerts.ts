@@ -67,11 +67,15 @@ export function createPhoneAlerts(db: DB, dataDir: string, owner: () => string |
       try { good = Buffer.from(readFileSync(tokenFile, 'utf8').trim()); } catch { res.sendStatus(404); return; }
       const given = Buffer.from(String(req.get('authorization') || '').replace(/^Bearer\s+/i, ''));
       if (given.length !== good.length || !timingSafeEqual(given, good)) { res.sendStatus(404); return; }
-      const parsed = z.object({ topic: z.string().regex(TOPIC).or(z.literal('')), chapters: z.boolean(), episodes: z.boolean() }).strict().safeParse(req.body);
+      const parsed = z.object({ topic: z.string().regex(TOPIC).or(z.literal('')), chapters: z.boolean(), episodes: z.boolean(),
+        yoteiUrl: z.string().regex(/^http:\/\/(\d{1,3}\.){3}\d{1,3}:\d{2,5}$/).or(z.literal('')).optional() }).strict().safeParse(req.body);
       if (!parsed.success) { res.status(400).json({ error: { message: 'Bad alert settings.' } }); return; }
+      const { yoteiUrl, ...cfg } = parsed.data;
       const tmp = `${file}.tmp`;
-      writeFileSync(tmp, JSON.stringify(parsed.data), { mode: 0o600 });
+      writeFileSync(tmp, JSON.stringify(cfg), { mode: 0o600 });
       renameSync(tmp, file);
+      // Yotei's own address on this server, so Sekai's Home can show today's plans (server/yotei.ts).
+      if (yoteiUrl !== undefined) writeFileSync(join(dataDir, 'yotei-link.json'), JSON.stringify({ url: yoteiUrl }), { mode: 0o600 });
       res.json({ ok: true });
     };
   }

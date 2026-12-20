@@ -3,6 +3,8 @@
 Changes in Sekai (formerly Jacks-Omnireader), newest first. The base is OmniReader 3.0.8 by TheProPizza.
 
 ## 2026-12-20
+- **Your day from Yotei on Home:** a small box above Up next with what's left today (shifts, classes, gym, plans, deadlines) and tomorrow's first few. Sekai's server asks Yotei with their shared key at the address Yotei gives it, and only the server's owner gets it. ✕ hides it on a device; add `#show-yotei` to the address to bring it back.
+- **Fix:** Yotei's alert settings now get through (they were missing the header Sekai expects on changes).
 - **New chapter and episode alerts on your phone:** when a manga in your library gets a new chapter, or a show you're watching airs an episode, Sekai sends a notification through ntfy. Yotei turns this on and hands over its ntfy topic (`PUT /api/yotei/alerts` with the key in `data/yotei-token`), so the alerts arrive alongside Yotei's reminders. Only the server owner's library and list count, and chapter names are left out to avoid spoilers.
 - **Hide the mini player:** the ✕ on the music card hides it while the music keeps playing; ♪ Music → "Show the mini player" brings it back, and it stays hidden until you do.
 - **Reader buttons no longer sit on the music card on phones:** ♪ Music, Panels and the rest move up above the card while it's showing.

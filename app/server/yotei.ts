@@ -77,3 +77,25 @@ export function yoteiSummary(db: DB, dataDir: string, userId: () => string | und
     });
   };
 }
+
+
+// Today's plans from Yotei for the small box on Home. Only the server's owner sees it: Sekai asks Yotei
+// server-side with the shared key, at the address Yotei gave it (data/yotei-link.json).
+export function yoteiToday(dataDir: string, ownerId: () => string | undefined) {
+  let cache: { at: number; body: unknown } | null = null;
+  return async (req: Request, res: Response) => {
+    const uid = (req as any).user?.id;
+    if (!uid || uid !== ownerId()) { res.sendStatus(404); return; }
+    let url = '';
+    try { url = JSON.parse(readFileSync(join(dataDir, 'yotei-link.json'), 'utf8')).url || ''; } catch { /* not linked */ }
+    if (!url) { res.sendStatus(404); return; }
+    if (cache && Date.now() - cache.at < 60_000) { res.json(cache.body); return; }
+    let token = '';
+    try { token = readFileSync(join(dataDir, 'yotei-token'), 'utf8').trim(); } catch { res.sendStatus(404); return; }
+    const r = await fetch(`${url}/api/sekai/today`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(6000) }).catch(() => null);
+    if (!r?.ok) { res.status(502).json({ error: { message: 'Yotei didn\'t answer.' } }); return; }
+    const body = await r.json();
+    cache = { at: Date.now(), body };
+    res.json(body);
+  };
+}
