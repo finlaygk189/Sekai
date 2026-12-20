@@ -122,7 +122,7 @@ remove() {
 move() {
   local name=$1; valid "$name"; [ -f "$FRIENDS/$name.env" ] || die "$name doesn't have a Sekai."
   local old port https host; old=$(envval "$name" HTTPS_PORT); port=$(envval "$name" PORT); host=$(dns)
-  case "$old" in 8443|8444|8445|8446|10000) ;; *) say "$name is already on $old, which doesn't clash."; echo "Link:  https://$host:$old"; return ;; esac
+  case "$old" in 8443|8445|8446|10000) ;; *) say "$name is already on $old, which doesn't clash."; echo "Link:  https://$host:$old"; return ;; esac
   https=$(free_https)
   sed -i "s/^HTTPS_PORT=.*/HTTPS_PORT=$https/; s#^APP_ORIGIN=.*#APP_ORIGIN=https://$host:$https#" "$FRIENDS/$name.env"
   tailscale serve --bg --https="$https" "$port" >/dev/null
