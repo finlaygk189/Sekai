@@ -7,6 +7,7 @@
 #   sudo sekai-friend password alex   set a new password for alex
 #   sudo sekai-friend remove alex     stop alex's Sekai (their data is kept; add it to delete it too)
 #   sudo sekai-friend move alex       give alex a new link that can't clash with Yotei, Kintore, Tabi or the hub
+#   sudo sekai-friend link alex tabi  put a Tabi button in alex's Sekai menu (or kintore; add "off" to take it away)
 #
 # The first run also installs the `sekai-friend` command, so `sudo bash /opt/sekai/deploy/friend.sh add alex` works too.
 set -euo pipefail
@@ -132,11 +133,30 @@ move() {
   echo "Then run the setup for the app that uses $old again (Yotei 8443, Kintore 8445, Tabi 8446) so it gets its address back."
 }
 
+# A button in a friend's Sekai menu over to another app on this server they also use (Tabi or Kintore).
+link() {
+  local name=$1 app=${2:-} state=${3:-on}; valid "$name"; [ -f "$FRIENDS/$name.env" ] || die "$name doesn't have a Sekai."
+  local label port host; host=$(dns)
+  case "$app" in
+    tabi) label=Tabi; port=8446 ;;
+    kintore) label=Kintore; port=8445 ;;
+    *) die "Which app? sudo sekai-friend link $name tabi   (or kintore)" ;;
+  esac
+  local links; links=$(envval "$name" SEKAI_LINKS | tr ',' '\n' | grep -v "^$label|" | paste -sd, - || true)
+  [ "$state" = off ] || links="${links:+$links,}$label|https://$host:$port"
+  sed -i '/^SEKAI_LINKS=/d' "$FRIENDS/$name.env"
+  [ -z "$links" ] || echo "SEKAI_LINKS=$links" >> "$FRIENDS/$name.env"
+  systemctl restart "sekai-friend@$name"
+  if [ "$state" = off ]; then say "Took the $label button out of $name's Sekai."
+  else say "$name's Sekai now has a $label button (in the sidebar, and under More on a phone)."; fi
+}
+
 case "${1:-}" in
+  link) link "${2:-}" "${3:-}" "${4:-}" ;;
   add) add "${2:-}" ;;
   list) list ;;
   password) valid "${2:-}"; [ -f "$FRIENDS/$2.env" ] || die "$2 doesn't have a Sekai."; setpass "$2"; systemctl restart "sekai-friend@$2" ;;
   remove) remove "${2:-}" "${3:-}" ;;
   move) move "${2:-}" ;;
-  *) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac

@@ -374,6 +374,11 @@ export function createApp(options: AppOptions = {}) {
   const phoneAlerts = createPhoneAlerts(db, dataDir, () => localProfile.current()?.id);
   app.put('/api/yotei/alerts', express.json({ limit: '4kb' }), phoneAlerts.settingsRoute(join(dataDir, 'yotei-token')));
   app.get('/api/yotei/today', yoteiToday(dataDir, () => localProfile.current()?.id));
+  // Sekai: buttons over to other apps on this server, set per copy with `sudo sekai-friend link <name> tabi`.
+  // SEKAI_LINKS is "Label|https://…" entries separated by commas.
+  const appLinks = (process.env.SEKAI_LINKS || '').split(',').map(entry => entry.split('|')).filter(([label, url]) =>
+    /^[A-Za-z][A-Za-z0-9 ]{0,19}$/.test(label || '') && /^https?:\/\/[^\s"'<>]+$/.test(url || '')).map(([label, url]) => ({ label, url }));
+  app.get('/api/links', (_req, res) => res.json(appLinks));
   app.get('/api/auth/status', (req, res) => res.json({ user: req.user ?? null, setupRequired: false, registrationAllowed: false, bootstrapRequired: false }));
   app.all(['/api/auth/register', '/api/auth/login', '/api/auth/logout'], (_req, res) => res.sendStatus(404));
   const tracking=createAniList(db,dataDir,production,origin,allowLan,req=>canManageSources(req.user!.id,req) && (app.locals.phoneAccess ? app.locals.phoneAccess.isLocalControl(req) : loopback(req.socket.remoteAddress) && ['localhost','127.0.0.1','[::1]'].includes(req.hostname)));

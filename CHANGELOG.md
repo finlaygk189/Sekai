@@ -3,6 +3,7 @@
 Changes in Sekai (formerly Jacks-Omnireader), newest first. The base is OmniReader 3.0.8 by TheProPizza.
 
 ## 2026-12-20
+- **Buttons over to your other apps in a friend's Sekai:** `sudo sekai-friend link jack tabi` puts a Tabi button in Jack's sidebar (and under More on a phone); `kintore` works too, and `off` takes it away. Each copy only shows the apps it's been linked to (`SEKAI_LINKS` in its settings file, read through `/api/links`).
 - **Fix: tapping a search suggestion on a phone did nothing.** Tapping closed the keyboard, which closed the suggestions before the tap landed. The list now waits a moment before closing, so the tap goes through. (Patched in the built app: `index-jacks07.js`.)
 - **Fix: copy buttons on phones.** Phones only allow the modern clipboard on https pages, so on the plain http address the Discord bridge link and timestamp copy buttons now use the older way.
 - **Your day from Yotei on Home:** a small box above Up next with what's left today (shifts, classes, gym, plans, deadlines) and tomorrow's first few. Sekai's server asks Yotei with their shared key at the address Yotei gives it, and only the server's owner gets it. ✕ hides it on a device; add `#show-yotei` to the address to bring it back.

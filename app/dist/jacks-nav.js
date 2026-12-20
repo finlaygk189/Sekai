@@ -33,6 +33,8 @@ window.omCopy = async (text) => {
     settings: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
     sources: '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>',
     more: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+    tabi: '<path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/>',
+    kintore: '<path d="M14.4 14.4 9.6 9.6"/><path d="M18.657 21.485a2 2 0 1 1-2.829-2.828l-1.767 1.768a2 2 0 1 1-2.829-2.829l6.364-6.364a2 2 0 1 1 2.829 2.829l-1.768 1.767a2 2 0 1 1 2.828 2.829z"/><path d="m21.5 21.5-1.4-1.4"/><path d="M3.9 3.9 2.5 2.5"/><path d="M6.404 12.768a2 2 0 1 1-2.829-2.829l1.768-1.767a2 2 0 1 1-2.828-2.829l2.828-2.828a2 2 0 1 1 2.829 2.828l1.767-1.768a2 2 0 1 1 2.829 2.829z"/>',
     hub: '<rect width="7" height="7" x="3" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="3" rx="1.5"/><rect width="7" height="7" x="3" y="14" rx="1.5"/><rect width="7" height="7" x="14" y="14" rx="1.5"/>',
   };
   // Hub: the start page on the same server (port 8000). Only on my own copy, reached at its
@@ -151,6 +153,13 @@ window.omCopy = async (text) => {
         const before = nav.querySelector(`.nav-item[href="${tab.after}"]`);
         if (before) before.after(a); else nav.appendChild(a);
       }
+      if (nav.classList.contains('main-nav')) for (const l of LINKS) {
+        if (nav.querySelector(`[data-om-link="${l.id}"]`)) continue;
+        const a = document.createElement('a');
+        a.className = 'nav-item'; a.href = l.url; a.title = l.label; a.dataset.omLink = l.id;
+        a.innerHTML = `${icon(l.id)}<span></span>`; a.querySelector('span').textContent = l.label;
+        nav.appendChild(a);
+      }
       if (HUB && nav.classList.contains('main-nav') && !nav.querySelector('[data-om-hub]')) {
         const a = document.createElement('a');
         a.className = 'nav-item'; a.href = HUB; a.title = 'Hub'; a.dataset.omHub = '1';
@@ -174,6 +183,17 @@ window.omCopy = async (text) => {
     ['sources', 'Sources', '/sources'], ['settings', 'Settings', '/settings'],
   ];
   if (HUB) PHONE_MORE.push(['hub', 'Hub', HUB]);
+  // Other apps this copy is linked to (Tabi, Kintore), from `sudo sekai-friend link <name> tabi`.
+  const LINKS = [];
+  fetch('/api/links', { credentials: 'same-origin' }).then(r => r.ok ? r.json() : []).then(list => {
+    for (const l of Array.isArray(list) ? list : []) {
+      if (!/^https?:\/\//.test(l.url || '')) continue;
+      const id = ICONS[String(l.label).toLowerCase()] ? String(l.label).toLowerCase() : 'hub';
+      LINKS.push({ id, label: String(l.label), url: l.url });
+      PHONE_MORE.push([id, String(l.label).replace(/[<>&"]/g, ''), l.url.replace(/"/g, '%22')]);
+    }
+    if (LINKS.length) addTabs();
+  }).catch(() => {});
   function moreBadge() {
     const n = PHONE_MORE.reduce((sum, [id]) => sum + (badges[id] || 0), 0);
     for (const b of document.querySelectorAll('.om-more-btn .om-badge')) { b.hidden = !n; b.textContent = n > 99 ? '99+' : String(n); }
