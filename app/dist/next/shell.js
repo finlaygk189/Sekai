@@ -17,15 +17,39 @@
     for (const k of kids.flat(Infinity)) if (k != null && k !== false) el.append(k.nodeType ? k : String(k));
     return el;
   }
+  // Every page's data is kept on this device as it comes in, so with no connection the page shows the last copy.
+  const KEEP = /^\/api\/(?!files\/|media|books\/cover|comics\/media|novels\/media|sekai\/update|anilist\/compare)/;
   async function api(path, options = {}) {
-    const res = await fetch(path, { ...options, credentials: 'same-origin',
-      headers: { 'X-OmniReader': '1', ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...options.headers },
-      body: options.body && typeof options.body !== 'string' ? JSON.stringify(options.body) : options.body });
+    const isRead = !options.method || options.method === 'GET';
+    let res;
+    try {
+      res = await fetch(path, { ...options, credentials: 'same-origin',
+        headers: { 'X-OmniReader': '1', ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...options.headers },
+        body: options.body && typeof options.body !== 'string' ? JSON.stringify(options.body) : options.body });
+    } catch {
+      const saved = isRead && window.SekaiOffline ? await window.SekaiOffline.response(path).catch(() => null) : null;
+      if (saved != null) { offlineNote(true); return saved; }
+      throw new Error(isRead ? 'You\'re offline, and this hasn\'t been opened on this device before. Downloaded chapters are in Offline.' : 'You\'re offline, so this can\'t be changed right now.');
+    }
     if (res.status === 401) { location.href = '/sekai-login'; throw new Error('Sign in first.'); }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw Object.assign(new Error(data.error?.message || `Request failed (${res.status})`), { status: res.status });
+    offlineNote(false);
+    if (isRead && KEEP.test(path) && window.SekaiOffline?.remember) window.SekaiOffline.remember(path, data);
     return data;
   }
+  // A small note at the top while pages are showing saved copies.
+  function offlineNote(on) {
+    let n = document.getElementById('offline-note');
+    if (!on) { if (n) n.remove(); return; }
+    if (n) return;
+    n = document.createElement('div');
+    n.id = 'offline-note';
+    n.className = 'offline-note';
+    n.textContent = 'Offline: showing what was saved on this device.';
+    document.querySelector('.page')?.prepend(n);
+  }
+  addEventListener('online', () => offlineNote(false));
   let toastTimer;
   function toast(msg) {
     const t = $('#toast'); t.textContent = msg; t.classList.add('show');
@@ -904,6 +928,8 @@
   window.Shell = {
     start() {
       started = true;
+      // The offline helper: keeps Sekai's files so it opens with no connection (the old look used to set this up).
+      if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => {});
       drawNav();
       addEventListener('hashchange', route);
       addEventListener('scroll', () => $('#top').classList.toggle('scrolled', scrollY > 4), { passive: true });

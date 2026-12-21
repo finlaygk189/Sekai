@@ -358,3 +358,4 @@ html:has(body.reading) { background: #000; }
   .shelf { grid-auto-columns: 184px; }
   .book-grid { grid-template-columns: repeat(auto-fill, minmax(184px, 1fr)); }
 }
+.offline-note { margin: 0 0 12px; padding: 9px 12px; border-radius: 12px; background: var(--surface-raised); color: var(--muted); font-size: 13px; font-weight: 600; }

@@ -44,12 +44,20 @@
   const chapterPath = (chapterId, titleId) => `/api/chapters/${encodeURIComponent(chapterId)}?titleId=${encodeURIComponent(titleId)}`;
   const titlePath = (titleId) => `/api/titles/${encodeURIComponent(titleId)}`;
 
+  // Who's signed in, asked once per page load (remember() runs after every reply, so it mustn't ask each time).
+  let userOnce = null;
+  const userCached = () => (userOnce ||= user().catch(() => null));
+  // Keep a copy of a server reply, so the page can show it when there's no connection.
+  async function remember(path, value) {
+    try { const u = await userCached(); if (u) await putResponse(u.id, path, value); } catch { /* storage full or private browsing */ }
+  }
+
   async function putResponse(uid, path, value) {
     await done((await os('responses', 'readwrite')).put({ key: key(uid, path), userId: uid, path, value, updatedAt: Date.now() }));
   }
   // A saved server reply: exact address, or for a chapter any saved copy of it.
   async function response(path) {
-    const u = await user(); if (!u) return null;
+    const u = await userCached(); if (!u) return null;
     const store = await os('responses');
     const exact = await done(store.get(key(u.id, path)));
     if (exact) return exact.value;
@@ -149,7 +157,7 @@
     return { usage: e.usage || 0, quota: e.quota || 0 };
   }
 
-  window.SekaiOffline = { save, list, remove, has, response, storage, chapterPath, titlePath, supported: () => 'caches' in window && window.isSecureContext };
+  window.SekaiOffline = { save, list, remove, has, response, remember, storage, chapterPath, titlePath, supported: () => 'caches' in window && window.isSecureContext };
   // The same helper the old Sekai gives the auto-download add-on.
   window.__omOffline = { save: (content, title, detail, onProgress) => save(content, title, detail, onProgress), list, remove };
 })();
