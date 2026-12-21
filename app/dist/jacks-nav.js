@@ -155,7 +155,8 @@ window.omCopy = async (text) => {
       // The new screens being built (Sekai's rebuild), to try out while the old ones still work.
       if (nav.classList.contains('main-nav') && !nav.querySelector('[data-om-next]')) {
         const a = document.createElement('a');
-        a.className = 'nav-item'; a.href = '/next/'; a.title = 'Try the new look'; a.dataset.omNext = '1';
+        a.className = 'nav-item'; a.href = '/next/'; a.title = 'Back to the new look'; a.dataset.omNext = '1';
+        a.addEventListener('click', () => { try { localStorage.removeItem('sekai:look'); } catch { /* */ } });
         a.innerHTML = `${icon('spark')}<span>New look</span>`;
         nav.appendChild(a);
       }
@@ -214,6 +215,7 @@ window.omCopy = async (text) => {
       const a = e.target.closest('a[data-path]'); if (!a) return;
       e.preventDefault(); closeMore();
       const path = a.dataset.path;
+      if (path === '/next/') { try { localStorage.removeItem('sekai:look'); } catch { /* */ } }
       if (path === '#om-apps') { if (window.Suite) window.Suite.openApps(appsOpts(), document.querySelector('.om-more-btn') || a); return; }
       if (path.startsWith('/#')) go(path);
       else { const link = document.querySelector(`.mobile-nav .nav-item[href="${path}"], .main-nav .nav-item[href="${path}"]`); if (link) link.click(); else location.href = path; }

@@ -220,6 +220,7 @@
     const a = e.target.closest('a[href]');
     if (!a || e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || e.button || a.target === '_blank') return;
     const href = a.getAttribute('href');
+    if (href.includes('old=1')) return;  // a link to the old screens on purpose
     if (href.startsWith('/#') || href === '/' || href.startsWith('/title/') || href.startsWith('/read/') || href === '/downloads' || href === '/sources') { e.preventDefault(); go(href); }
   });
 
@@ -419,7 +420,7 @@
 
     const extra = h('div', { class: 'title-links' },
       title.url ? h('a', { class: 'text-link', href: title.url, target: '_blank', rel: 'noopener' }, 'Open on the source ↗') : null,
-      h('a', { class: 'text-link', href: `/title/${encodeURIComponent(id)}` }, 'Other editions on the old page ↗'),
+      h('a', { class: 'text-link', href: `/title/${encodeURIComponent(id)}?old=1` }, 'Other editions on the old page ↗'),
       title.providerId === 'local' ? h('button', { class: 'text-link', type: 'button', style: 'color:var(--danger)', onclick: async () => {
         if (!confirm(`Delete ${title.title}? The imported file and its reading progress are removed from Sekai.`)) return;
         try { await api(`/api/imports/${encodeURIComponent(id)}`, { method: 'DELETE' }); toast('Deleted.'); location.hash = '#/books'; } catch (e) { toast(e.message); }
@@ -717,9 +718,10 @@
       'App',
       window.Suite.appearance(),
       updateSection(),
-      { id: 'look', title: 'Old look', icon: 'swap', summary: 'Go back to the old Sekai screens', body: () => [
-        h('p', { class: 'hint' }, 'The reader and offline downloads are still on the old screens while they\'re rebuilt, and the old look is still there in full. Your library, progress and connections are the same in both.'),
-        h('a', { class: 'primary', href: '/' }, 'Open the old look')] },
+      { id: 'look', title: 'Old look', icon: 'swap', summary: 'Use the old Sekai screens on this device', body: () => [
+        h('p', { class: 'hint' }, 'The old screens are still there in full. Your library, progress, downloads and connections are the same in both.'),
+        h('button', { class: 'primary', type: 'button', onclick: () => { try { localStorage.setItem('sekai:look', 'old'); } catch { /* */ } location.href = '/'; } }, 'Use the old look'),
+        h('p', { class: 'hint' }, 'Sekai then opens in the old look on this device until you tap New look in its sidebar (under More on a phone).')] },
     ], {
       start: params.get('page'),
       onPage: (id) => { $('#title').textContent = id ? NAMES[id] || 'Settings' : 'Settings'; },

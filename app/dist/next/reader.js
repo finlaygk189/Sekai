@@ -298,7 +298,7 @@
     // ---------- Novels, books and PDFs ----------
     else if (content.kind === 'pdf') {
       view.append(el('div', { class: 'r-pdf' }, el('iframe', { src: content.documentUrl, title: 'PDF', loading: 'lazy' }),
-        el('p', { class: 'hint' }, 'Showing the PDF in your browser\'s viewer. ', el('a', { href: `/read/${encodeURIComponent(titleId)}/${encodeURIComponent(chapterId)}` }, 'Page by page in the old reader ↗'))));
+        el('p', { class: 'hint' }, 'Showing the PDF in your browser\'s viewer. ', el('a', { href: `/read/${encodeURIComponent(titleId)}/${encodeURIComponent(chapterId)}?old=1` }, 'Page by page in the old reader ↗'))));
       record(0.01, 0);
       current = () => {};
     } else {
