@@ -82,6 +82,104 @@
   `;
   document.head.appendChild(css);
 
+  // ---------- Compare: your AniList against the people you pick ----------
+  const cmpCss = document.createElement('style');
+  cmpCss.textContent = `
+    .om-cmp .pick{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:22px}
+    .om-cmp .pick button{display:inline-flex;align-items:center;gap:8px;padding:6px 12px 6px 6px;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--text);font:600 13px inherit;cursor:pointer}
+    .om-cmp .pick button img{width:26px;height:26px;border-radius:50%;object-fit:cover;background:var(--surface-raised)}
+    .om-cmp .pick button[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft, var(--surface-raised));box-shadow:inset 0 0 0 1px var(--accent)}
+    .om-cmp .who{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;margin-bottom:28px}
+    .om-cmp .pc{border:1px solid var(--border);border-radius:14px;background:var(--surface);padding:14px;display:flex;flex-direction:column;gap:8px;text-align:left;color:inherit;font:inherit;cursor:pointer}
+    .om-cmp .pc .pc-top{display:flex;align-items:center;gap:10px}
+    .om-cmp .pc .pc-top img{width:40px;height:40px;border-radius:50%;object-fit:cover}
+    .om-cmp .pc .pct{margin-left:auto;font-size:24px;font-weight:800}
+    .om-cmp .pc .pct small{display:block;font-size:11px;font-weight:600;color:var(--muted);text-align:right}
+    .om-cmp .pc .meter{height:6px;border-radius:99px;background:var(--surface-raised);overflow:hidden}
+    .om-cmp .pc .meter span{display:block;height:100%;background:var(--accent)}
+    .om-cmp .pc .note,.om-cmp .note{color:var(--muted);font-size:13px}
+    .om-cmp .dis{display:flex;flex-direction:column;gap:4px;margin-top:4px}
+    .om-cmp .dis div{display:flex;justify-content:space-between;gap:8px;font-size:12.5px}
+    .om-cmp .dis span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .om-cmp .dis b{white-space:nowrap}
+    .om-cmp h2.sec{display:flex;align-items:center;gap:10px}
+    .om-cmp .sw{margin-left:auto}
+    .om-cmp .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:14px;margin-bottom:30px}
+    .om-cmp .grid a{color:inherit;text-decoration:none;display:flex;flex-direction:column;gap:5px;min-width:0}
+    .om-cmp .grid img{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:10px;background:var(--surface-raised)}
+    .om-cmp .grid b{font-size:13px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+    .om-cmp .grid small{font-size:11.5px;color:var(--muted)}
+    .om-cmp .rows{display:flex;flex-direction:column;gap:6px;margin-bottom:30px}
+    .om-cmp .rows a{display:grid;grid-template-columns:40px 1fr auto;gap:10px;align-items:center;padding:8px 10px;border:1px solid var(--border);border-radius:10px;background:var(--surface);color:inherit;text-decoration:none}
+    .om-cmp .rows img{width:40px;height:56px;object-fit:cover;border-radius:6px}
+    .om-cmp .rows b{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
+    .om-cmp .rows small{font-size:12px;color:var(--muted)}
+    .om-cmp .rows .sc{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+    .om-cmp .rows .sc span{font-size:12px;font-weight:700;padding:3px 8px;border-radius:999px;background:var(--surface-raised)}
+    @media(min-width:1800px){.om-cmp .grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}}
+  `;
+  document.head.appendChild(cmpCss);
+  const GROUP = 'sekai:compare-group';
+  const pts = n => (n ? (n / 10).toFixed(n % 10 ? 1 : 0) : '–');  // AniList's 100-point scores as /10
+  async function compare(root, sub) {
+    sub('Your AniList next to the people you pick: how much you agree, and what to watch and read next.');
+    root.innerHTML = '<p class="note">Loading the people you follow…</p>';
+    let following;
+    try { following = (await api('/api/anilist/friends')).following; }
+    catch (error) { root.innerHTML = `<p class="err">${esc(error.message)}${/connect/i.test(error.message) ? ' <a href="/settings" style="color:var(--accent)">Open Settings</a>' : ''}</p>`; return; }
+    if (!root.isConnected) return;
+    if (!following.length) { root.innerHTML = '<div class="empty-state"><h3>Follow your friends on AniList first.</h3><p>Open their profile on anilist.co and click Follow, then come back here.</p></div>'; return; }
+    let group;
+    try { group = JSON.parse(localStorage.getItem(GROUP) || 'null'); } catch { group = null; }
+    if (!Array.isArray(group)) group = following.slice(0, 4).map(f => f.id);
+    group = group.filter(id => following.some(f => f.id === id));
+    let typeTab = 'ANIME';
+    root.innerHTML = '<div class="om-cmp"><div class="pick"></div><div data-out></div></div>';
+    const pick = root.querySelector('.pick'), out = root.querySelector('[data-out]');
+    const drawPick = () => {
+      pick.innerHTML = following.map(f => `<button type="button" data-id="${f.id}" aria-pressed="${group.includes(f.id)}"><img src="${esc(f.avatar || '')}" alt="">${esc(f.name)}</button>`).join('');
+    };
+    drawPick();
+    let timer;
+    pick.addEventListener('click', e => {
+      const b = e.target.closest('[data-id]'); if (!b) return;
+      const id = Number(b.dataset.id);
+      group = group.includes(id) ? group.filter(x => x !== id) : group.length >= 8 ? group : [...group, id];
+      try { localStorage.setItem(GROUP, JSON.stringify(group)); } catch { /* */ }
+      drawPick(); clearTimeout(timer); timer = setTimeout(load, 500);
+    });
+    async function load() {
+      if (!group.length) { out.innerHTML = '<p class="note">Pick one or more people above.</p>'; return; }
+      out.innerHTML = '<p class="note">Reading everyone\'s lists from AniList… (big lists take a few seconds the first time)</p>';
+      let d;
+      try { d = await api(`/api/anilist/compare?ids=${group.join(',')}`); }
+      catch (error) { out.innerHTML = `<p class="err">${esc(error.message)}</p>`; return; }
+      if (!out.isConnected) return;
+      const fans = r => r.fans.map(f => `${esc(f.name)} ${pts(f.score)}`).join(' · ');
+      const tiles = list => list.length ? `<div class="grid">${list.map(r => `<a href="${esc(href(r))}" ${r.type === 'ANIME' ? 'data-go' : ''}><img src="${esc(r.cover || '')}" alt="" loading="lazy"><b>${esc(r.title)}</b><small>${fans(r)}</small></a>`).join('')}</div>` : '<p class="note" style="margin-bottom:30px">Nothing yet. They haven\'t rated anything 7.5+ that you haven\'t seen.</p>';
+      const draw = () => {
+        out.innerHTML = `
+          <div class="who">${d.people.map(p => p.error ? `<div class="pc"><div class="pc-top"><img src="${esc(p.avatar || '')}" alt=""><b>${esc(p.name)}</b></div><p class="note">${esc(p.error)}</p></div>` : `
+            <button type="button" class="pc" data-person="${p.id}"><div class="pc-top"><img src="${esc(p.avatar || '')}" alt=""><div><b>${esc(p.name)}</b><div class="note">${num(p.shared)} in common</div></div>
+              <div class="pct">${p.match == null ? '–' : `${p.match}%`}<small>match</small></div></div>
+              <div class="meter"><span style="width:${p.match || 0}%"></span></div>
+              <p class="note">${p.match == null ? 'Not enough titles you\'ve both scored yet.' : `From ${num(p.scored)} titles you've both scored.`}${p.disagree.length ? ' Tap to see where you disagree.' : ''}</p>
+              <div class="dis" hidden>${p.disagree.map(x => `<div><span>${esc(x.title)}</span><b>You ${pts(x.you)} · ${esc(p.name)} ${pts(x.them)}</b></div>`).join('')}</div></button>`).join('')}</div>
+          ${d.fromPlanning.length ? `<h2 class="sec">Start these: on your planning list, and they loved them</h2>${tiles(d.fromPlanning)}` : ''}
+          <h2 class="sec">They loved, you haven't seen <span class="pill-tabs sw"><button type="button" data-ty="ANIME" class="${typeTab === 'ANIME' ? 'active' : ''}">Anime</button><button type="button" data-ty="MANGA" class="${typeTab === 'MANGA' ? 'active' : ''}">Manga</button></span></h2>
+          ${tiles(typeTab === 'ANIME' ? d.recs.anime : d.recs.manga)}
+          ${d.together.length ? `<h2 class="sec">On it together right now</h2><div class="rows">${d.together.map(t => `<a href="${esc(href(t))}" ${t.type === 'ANIME' ? 'data-go' : ''}><img src="${esc(t.cover || '')}" alt="" loading="lazy"><span><b>${esc(t.title)}</b><small>You're on ${t.type === 'ANIME' ? 'episode' : 'chapter'} ${t.you}</small></span>
+            <span class="sc">${t.with.map(w => `<span>${esc(w.name)} ${w.progress}</span>`).join('')}</span></a>`).join('')}</div>` : ''}
+          ${d.everyone.length ? `<h2 class="sec">You've all finished (${d.everyone.length >= 30 ? '30 top' : d.everyone.length})</h2><div class="rows">${d.everyone.map(t => `<a href="${esc(href(t))}" ${t.type === 'ANIME' ? 'data-go' : ''}><img src="${esc(t.cover || '')}" alt="" loading="lazy"><span><b>${esc(t.title)}</b><small>Group average ${pts(t.avg)}</small></span>
+            <span class="sc">${t.scores.map(x => `<span>${esc(x.name)} ${pts(x.score)}</span>`).join('')}</span></a>`).join('')}</div>` : ''}`;
+        out.querySelectorAll('[data-person]').forEach(b => b.addEventListener('click', () => { const dis = b.querySelector('.dis'); if (dis.children.length) dis.hidden = !dis.hidden; }));
+        out.querySelectorAll('[data-ty]').forEach(b => b.addEventListener('click', () => { typeTab = b.dataset.ty; draw(); }));
+      };
+      draw();
+    }
+    load();
+  }
+
   const TAB = 'omnireader:friends-tab';
   async function mount(host) {
     const page = document.createElement('div');
@@ -92,11 +190,11 @@
     const show = t => {
       tab = t; try { localStorage.setItem(TAB, t); } catch { /* */ }
       page.innerHTML = `<div class="page-heading"><div><span class="eyebrow">COMMUNITY</span><h1>Friends</h1><p data-sub>Loading…</p></div></div>
-        <div class="tabsrow"><div class="pill-tabs library-tabs"><button type="button" data-t="anilist" class="${t === 'anilist' ? 'active' : ''}">AniList</button><button type="button" data-t="steam" class="${t === 'steam' ? 'active' : ''}">Steam</button></div>
+        <div class="tabsrow"><div class="pill-tabs library-tabs"><button type="button" data-t="anilist" class="${t === 'anilist' ? 'active' : ''}">AniList</button><button type="button" data-t="compare" class="${t === 'compare' ? 'active' : ''}">Compare</button><button type="button" data-t="steam" class="${t === 'steam' ? 'active' : ''}">Steam</button></div>
         <div class="ordbtn" data-ord hidden><button type="button" data-edit>Edit order</button><button type="button" data-reset hidden>Reset to most active</button></div></div><div data-body></div>`;
       page.querySelector('.pill-tabs').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (b && b.dataset.t !== tab) show(b.dataset.t); });
-      (t === 'steam' ? steam : anilist)(page.querySelector('[data-body]'), text => { const p = page.querySelector('[data-sub]'); if (p) p.textContent = text; });
-      orderControls(page, t, show);
+      ({ steam, compare }[t] || anilist)(page.querySelector('[data-body]'), text => { const p = page.querySelector('[data-sub]'); if (p) p.textContent = text; });
+      if (t !== 'compare') orderControls(page, t, show);
     };
     show(tab);
     page.addEventListener('click', e => {

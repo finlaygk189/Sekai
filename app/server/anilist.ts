@@ -540,6 +540,95 @@ export function createAniList(db: DB, dataDir: string, production: boolean, _ori
     });
     res.json(data);
   });
+  // Jacks-Omnireader: group compare. Your whole list against the people you pick from those you follow:
+  // how well your scores match, where you disagree, what they loved that you haven't seen, what they say
+  // to start from your planning list, what you're on together, and what you've all finished.
+  const fullList = async (userId: number, token: string) => cached(`list:${userId}`, 30 * 60_000, async () => {
+    const out: any[] = [];
+    for (const type of ['ANIME', 'MANGA']) {
+      for (let chunk = 1; chunk <= 10; chunk++) {
+        const r = (await graph(`query($id:Int,$t:MediaType,$c:Int){MediaListCollection(userId:$id,type:$t,perChunk:500,chunk:$c){hasNextChunk
+          lists{isCustomList entries{status score(format:POINT_100) progress media{id type format episodes chapters averageScore title{english userPreferred} coverImage{large}}}}}}`,
+          { id: userId, t: type, c: chunk }, token)).MediaListCollection;
+        for (const l of r?.lists || []) if (!l.isCustomList) out.push(...l.entries);
+        if (!r?.hasNextChunk) break;
+      }
+    }
+    const byId = new Map<number, any>();
+    for (const e of out) if (e?.media && !byId.has(e.media.id)) byId.set(e.media.id, {
+      status: e.status, score: e.score || 0, progress: e.progress || 0,
+      media: { id: e.media.id, type: e.media.type, format: e.media.format, title: e.media.title.english || e.media.title.userPreferred,
+        cover: e.media.coverImage?.large, average: e.media.averageScore || null },
+    });
+    return byId;
+  });
+  router.get('/compare', async (req, res) => {
+    const token = tokenFor(connection(req));
+    const ids = z.string().max(200).parse(req.query.ids || '').split(',').map(Number).filter(n => Number.isInteger(n) && n > 0).slice(0, 8);
+    if (!ids.length) { res.json({ people: [] }); return; }
+    const me = (await cached(`viewer:${connection(req)}`, 30 * 60_000, () => graph('query{Viewer{id name avatar{medium}}}', {}, token))).Viewer;
+    const following = (await cached(`following:${connection(req)}`, 30 * 60_000, () => graph(`query($id:Int!){Page(perPage:50){following(userId:$id,sort:USERNAME){id name siteUrl avatar{medium}}}}`, { id: me.id }, token))).Page?.following || [];
+    const chosen = following.filter((f: any) => ids.includes(f.id));
+    const mine: Map<number, any> = await fullList(me.id, token);
+    const lists: { person: any; list: Map<number, any> | null; error?: string }[] = [];
+    for (const f of chosen) {  // one at a time: AniList limits how fast it's asked
+      try { lists.push({ person: f, list: await fullList(f.id, token) }); }
+      catch { lists.push({ person: f, list: null, error: 'AniList didn\'t send their list. It may be private.' }); }
+    }
+    const seen = (e: any) => e && e.status !== 'PLANNING';
+    const liked = (e: any) => e && e.score >= 75 && seen(e);
+    const people = lists.map(({ person, list, error }) => {
+      const base = { id: person.id, name: person.name, avatar: person.avatar?.medium, url: person.siteUrl };
+      if (!list) return { ...base, error };
+      let both = 0, scored = 0, diffSum = 0;
+      const diffs: any[] = [];
+      for (const [id, e] of list) {
+        const m = mine.get(id);
+        if (!seen(e) || !seen(m)) continue;
+        both++;
+        if (e.score && m.score) { scored++; diffSum += Math.abs(e.score - m.score); diffs.push({ ...e.media, you: m.score, them: e.score, gap: e.score - m.score }); }
+      }
+      diffs.sort((a, b) => Math.abs(b.gap) - Math.abs(a.gap));
+      return { ...base, total: [...list.values()].filter(seen).length, shared: both, scored,
+        match: scored >= 5 ? Math.max(0, Math.round(100 - diffSum / scored * 2)) : null,  // 0 points apart on average = 100%, 25 apart = 50%
+        disagree: diffs.filter(d => Math.abs(d.gap) >= 20).slice(0, 6) };
+    });
+    const ok = lists.filter(l => l.list);
+    // What they loved that you haven't seen (or only plan to): more friends and higher scores first.
+    const recs = new Map<number, any>();
+    for (const { person, list } of ok) for (const [id, e] of list!) {
+      if (!liked(e) || seen(mine.get(id))) continue;
+      const r = recs.get(id) || { ...e.media, fans: [] as any[], planning: mine.get(id)?.status === 'PLANNING' };
+      r.fans.push({ name: person.name, score: e.score });
+      recs.set(id, r);
+    }
+    const ranked = [...recs.values()].map(r => ({ ...r, avg: Math.round(r.fans.reduce((a: number, f: any) => a + f.score, 0) / r.fans.length) }))
+      .sort((a, b) => b.fans.length - a.fans.length || b.avg - a.avg || (b.average || 0) - (a.average || 0));
+    // Things you're both on right now
+    const together = new Map<number, any>();
+    for (const [id, m] of mine) {
+      if (m.status !== 'CURRENT' && m.status !== 'REPEATING') continue;
+      const with_ = ok.filter(({ list }) => ['CURRENT', 'REPEATING'].includes(list!.get(id)?.status)).map(({ person, list }) => ({ name: person.name, progress: list!.get(id).progress }));
+      if (with_.length) together.set(id, { ...m.media, you: m.progress, with: with_ });
+    }
+    // Finished by everyone in the group, with each person's score
+    const everyone: any[] = [];
+    if (ok.length) for (const [id, m] of mine) {
+      if (m.status !== 'COMPLETED' || !ok.every(({ list }) => list!.get(id)?.status === 'COMPLETED')) continue;
+      const scores = [{ name: 'You', score: m.score }, ...ok.map(({ person, list }) => ({ name: person.name, score: list!.get(id).score }))];
+      const s = scores.filter(x => x.score);
+      everyone.push({ ...m.media, scores, avg: s.length ? Math.round(s.reduce((a, x) => a + x.score, 0) / s.length) : null });
+    }
+    everyone.sort((a, b) => (b.avg || 0) - (a.avg || 0));
+    res.json({
+      me: { name: me.name, avatar: me.avatar?.medium, total: [...mine.values()].filter(seen).length },
+      people,
+      recs: { anime: ranked.filter(r => r.type === 'ANIME' && !r.planning).slice(0, 18), manga: ranked.filter(r => r.type === 'MANGA' && !r.planning).slice(0, 18) },
+      fromPlanning: ranked.filter(r => r.planning).slice(0, 12),
+      together: [...together.values()].slice(0, 20),
+      everyone: everyone.slice(0, 30),
+    });
+  });
   // AniList matches for the main search, with your list status.
   router.get('/search-manga', async (req, res) => {
     const q = z.string().trim().min(1).max(120).parse(req.query.q);
