@@ -139,12 +139,27 @@ export function yoteiDay(db: DB, dataDir: string, userId: () => string | undefin
     for (const r of db.prepare('SELECT title_id,title_json FROM library WHERE user_id=?').all(uid) as any[]) {
       try { names.set(String(r.title_id), JSON.parse(r.title_json).title || 'Unknown title'); } catch { /* */ }
     }
+    // New chapters you haven't read, counted by chapter number: the same chapter from two groups (or
+    // re-uploaded) counts once, and reading any version of it, or a later chapter, counts as read.
     const waiting = new Map<string, number>();
     try {
-      for (const r of db.prepare(`SELECT u.title_id, COUNT(*) AS n FROM jacks_updates u
-          WHERE u.user_id=? AND u.found_at > datetime('now','-30 days')
-          AND NOT EXISTS (SELECT 1 FROM reading_history h WHERE h.user_id=u.user_id AND h.chapter_id=u.chapter_id)
-          GROUP BY u.title_id ORDER BY MAX(u.found_at) DESC`).all(uid) as any[]) waiting.set(String(r.title_id), Number(r.n));
+      const readUpTo = new Map<string, number>();
+      const readIds = new Set<string>();
+      for (const r of db.prepare('SELECT title_id,chapter_id,data_json FROM reading_history WHERE user_id=?').all(uid) as any[]) {
+        readIds.add(String(r.chapter_id));
+        let n = NaN; try { n = Number(JSON.parse(r.data_json).chapterNumber); } catch { /* */ }
+        if (Number.isFinite(n)) readUpTo.set(String(r.title_id), Math.max(readUpTo.get(String(r.title_id)) ?? -Infinity, n));
+      }
+      const per = new Map<string, Set<string>>();
+      for (const r of db.prepare(`SELECT title_id,chapter_id,chapter_json FROM jacks_updates WHERE user_id=? AND found_at > datetime('now','-30 days') ORDER BY found_at DESC`).all(uid) as any[]) {
+        const t = String(r.title_id);
+        if (readIds.has(String(r.chapter_id))) continue;
+        let n = NaN; try { n = Number(JSON.parse(r.chapter_json).number); } catch { /* */ }
+        if (Number.isFinite(n) && n <= (readUpTo.get(t) ?? -Infinity)) continue;
+        if (!per.has(t)) per.set(t, new Set());
+        per.get(t)!.add(Number.isFinite(n) ? `n${n}` : `id${r.chapter_id}`);
+      }
+      for (const [t, set] of per) waiting.set(t, set.size);
     } catch { /* updates not set up yet */ }
 
     const last: any = db.prepare('SELECT title_id FROM reading_history WHERE user_id=? ORDER BY updated_at DESC LIMIT 1').get(uid);

@@ -32,7 +32,7 @@ export function createPhoneAlerts(db: DB, dataDir: string, owner: () => string |
     if (!cfg.topic || cfg.chapters === false || !chapters.length || uid !== owner()) return;
     const row: any = db.prepare('SELECT title_json FROM library WHERE user_id=? AND title_id=?').get(uid, titleId);
     let t: any = {}; try { t = JSON.parse(row?.title_json || '{}'); } catch { /* */ }
-    const nums = chapters.map(c => c.number).filter(n => n != null).map(Number).sort((a, b) => a - b);
+    const nums = [...new Set(chapters.map(c => c.number).filter(n => n != null).map(Number))].sort((a, b) => a - b);  // two groups' versions count once
     const what = nums.length > 1 ? `Chapters ${nums[0]}–${nums[nums.length - 1]} are out` : nums.length ? `Chapter ${nums[0]} is out` : 'A new chapter is out';
     await send(t.title || 'New chapter', `${what}. Open Sekai to read.`, null, 'books');
   }

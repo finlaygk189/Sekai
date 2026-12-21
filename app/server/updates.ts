@@ -119,10 +119,24 @@ export function updatesRoutes(db: DB, deps: Deps) {
       try { library.set(String(r.title_id), JSON.parse(String(r.title_json))); } catch { /* skip */ }
     }
     const read = db.prepare('SELECT 1 FROM reading_history WHERE user_id=? AND chapter_id=?');
-    const items = (db.prepare('SELECT * FROM jacks_updates WHERE user_id=? ORDER BY found_at DESC LIMIT ?').all(uid, limit) as any[]).map(r => {
+    // Furthest chapter read in each series: reading any version of a chapter (or a later one) counts.
+    const readUpTo = new Map<string, number>();
+    for (const r of db.prepare('SELECT title_id,data_json FROM reading_history WHERE user_id=?').all(uid) as any[]) {
+      let n = NaN; try { n = Number(JSON.parse(String(r.data_json)).chapterNumber); } catch { /* */ }
+      if (Number.isFinite(n)) readUpTo.set(String(r.title_id), Math.max(readUpTo.get(String(r.title_id)) ?? -Infinity, n));
+    }
+    const shown = new Set<string>();
+    const items = (db.prepare('SELECT * FROM jacks_updates WHERE user_id=? ORDER BY found_at DESC LIMIT ?').all(uid, limit) as any[]).flatMap(r => {
       const t = library.get(String(r.title_id)) || {};
-      return { titleId: r.title_id, title: t.title || 'Unknown title', coverUrl: t.coverUrl, format: t.format, chapter: JSON.parse(String(r.chapter_json)),
-        foundAt: r.found_at, read: !!read.get(uid, r.chapter_id), isNew: !state.seen_at || r.found_at > state.seen_at };
+      const chapter = JSON.parse(String(r.chapter_json));
+      const n = Number(chapter.number);
+      // The same chapter from another group (or re-uploaded) shows once.
+      const key = Number.isFinite(n) ? `${r.title_id}|${n}` : `${r.title_id}|${r.chapter_id}`;
+      if (shown.has(key)) return [];
+      shown.add(key);
+      const isRead = !!read.get(uid, r.chapter_id) || (Number.isFinite(n) && n <= (readUpTo.get(String(r.title_id)) ?? -Infinity));
+      return [{ titleId: r.title_id, title: t.title || 'Unknown title', coverUrl: t.coverUrl, format: t.format, chapter,
+        foundAt: r.found_at, read: isRead, isNew: !state.seen_at || r.found_at > state.seen_at }];
     });
     return { items, lastCheck: state.last_check || null, lastError: state.last_error || null, checking: !!running, progress, unread: items.filter(i => !i.read && i.isNew).length };
   };
