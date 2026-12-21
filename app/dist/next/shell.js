@@ -63,7 +63,7 @@
   // old: still the old Sekai's page (opens there).
   const PAGES = [
     { id: 'home', label: 'Home', href: '#/home' },
-    { id: 'discover', label: 'Discover', href: '/discover', old: true },
+    { id: 'discover', label: 'Discover', href: '#/discover' },
     { id: 'anime', label: 'Anime', href: '#/anime' },
     { id: 'youtube', label: 'YouTube', href: '#/youtube' },
     { id: 'friends', label: 'Friends', href: '#/friends' },
@@ -100,6 +100,7 @@
     if (path === '/#manga') { location.hash = '#/home?mode=manga'; return; }
     if (path.startsWith('/#/')) { location.hash = path.slice(1); return; }
     if (path.startsWith('#/')) { location.hash = path; return; }
+    if (path.startsWith('/discover')) { location.hash = `#/discover${path.slice('/discover'.length)}`; return; }
     const title = path.match(/^\/title\/([^?#]+)/);
     if (title) { location.hash = `#/title/${title[1]}`; return; }
     location.href = path;  // the old Sekai's pages: /title/…, /read/…, /discover, /settings…
@@ -133,6 +134,7 @@
       catch (e) { host.textContent = 'This page failed to load: ' + e.message; console.error(e); }
       foldHeading(host);
     } else if (id === 'settings') { title = 'Settings'; renderSettings(main, params); }
+    else if (id === 'discover') { title = 'Discover'; renderDiscover(main, params); }
     else if (id === 'title') { title = 'Series'; renderTitle(main, decodeURIComponent(path.slice('/title/'.length))); }
     else if (id === 'more') { title = 'More'; renderMore(main); }
     else { renderHome(main, params); }
@@ -216,7 +218,7 @@
     const manga = params.get('mode') === 'manga';
     const q = h('input', { type: 'search', placeholder: 'Search manga, novels and anime', 'aria-label': 'Search', enterkeyhint: 'search' });
     const form = h('form', { class: 'search home-search-container', role: 'search', html: svg('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>'),
-      onsubmit: (e) => { e.preventDefault(); if (q.value.trim()) location.href = `/discover?q=${encodeURIComponent(q.value.trim())}`; } }, q);
+      onsubmit: (e) => { e.preventDefault(); if (q.value.trim()) location.hash = `#/discover?q=${encodeURIComponent(q.value.trim())}`; } }, q);
     const mode = h('nav', { class: 'mode', 'aria-label': 'Show' },
       h('a', { href: '#/home', 'aria-current': manga ? null : 'page' }, 'Everything'),
       h('a', { href: '#/home?mode=manga', 'aria-current': manga ? 'page' : null }, 'Manga & novels'),
@@ -404,6 +406,82 @@
       h('a', { class: 'text-link', href: `/title/${encodeURIComponent(id)}` }, 'Downloads, editions and more on the old page ↗'));
 
     page.replaceChildren(...[head, genres, descEl, more, extra, series, chapterBlock].filter(Boolean));
+  }
+
+  // ---------- Discover: search your sources, or browse what's popular ----------
+  const FORMATS = [['', 'All'], ['manga', 'Manga'], ['manhwa', 'Manhwa'], ['manhua', 'Manhua'], ['novel', 'Novels']];
+  let sourceNames = null;
+  const sourceName = async (id) => {
+    if (!sourceNames) sourceNames = api('/api/providers').then((r) => new Map(r.providers.map((p) => [p.id, p.name]))).catch(() => new Map());
+    return (await sourceNames).get(id) || '';
+  };
+  function discoverUrl(q, format) {
+    const p = new URLSearchParams(); if (q) p.set('q', q); if (format) p.set('format', format);
+    return `#/discover${p.toString() ? `?${p}` : ''}`;
+  }
+
+  async function renderDiscover(main, params) {
+    const q = (params.get('q') || '').trim(), format = params.get('format') || '';
+    const input = h('input', { type: 'search', placeholder: 'Search your sources', 'aria-label': 'Search', value: q, enterkeyhint: 'search' });
+    const form = h('form', { class: 'search', role: 'search', html: svg('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>'),
+      onsubmit: (e) => { e.preventDefault(); location.hash = discoverUrl(input.value.trim(), format); } }, input);
+    const chips = h('nav', { class: 'mode', 'aria-label': 'Kind' }, FORMATS.map(([v, l]) => h('a', { href: discoverUrl(q, v), 'aria-current': v === format ? 'page' : null }, l)));
+    const body = h('div');
+    main.append(h('div', { class: 'page-enter' }, form, chips, body));
+    if (!q) input.focus({ preventScroll: true });
+    if (q) await searchResults(body, q, format);
+    else await browseShelves(body, format);
+  }
+
+  async function searchResults(body, q, format) {
+    let page = 1, all = [];
+    const grid = h('div', { class: 'book-grid' }), note = h('p', { class: 'hint', style: 'margin:0 2px 12px' }, `Searching your sources for “${q}”…`);
+    const moreBtn = h('button', { class: 'secondary', type: 'button', style: 'width:100%;margin-top:16px', hidden: true }, 'More results');
+    body.replaceChildren(note, grid, moreBtn);
+    const load = async () => {
+      moreBtn.disabled = true; moreBtn.textContent = 'Loading…';
+      let r;
+      try { r = await api(`/api/search?${new URLSearchParams({ q, page: String(page), ...(format ? { format } : {}) })}`); }
+      catch (e) { note.textContent = `Search failed: ${e.message}`; moreBtn.hidden = true; return; }
+      if (!body.isConnected) return;
+      const names = new Map((r.sources || []).map((s) => [s.id, s.name]));
+      const fresh = r.titles.filter((t) => !all.some((a) => a.id === t.id));
+      all = all.concat(fresh);
+      grid.append(...fresh.map((t) => resultCard(t, names.get(t.providerId) || '')));
+      const failed = (r.errors || []).length;
+      note.textContent = all.length
+        ? `${all.length} result${all.length === 1 ? '' : 's'} for “${q}”${failed ? ` · ${failed} source${failed === 1 ? '' : 's'} didn't answer` : ''}`
+        : `Nothing found for “${q}”${failed ? ` (${failed} source${failed === 1 ? '' : 's'} didn't answer)` : ''}. Try a shorter name, or another spelling.`;
+      if (failed) note.title = r.errors.map((e) => `${names.get(e.providerId) || e.providerId}: ${e.message}`).join('\n');
+      moreBtn.hidden = !r.hasMore; moreBtn.disabled = false; moreBtn.textContent = 'More results';
+    };
+    moreBtn.addEventListener('click', () => { page++; load(); });
+    await load();
+  }
+  function resultCard(t, source) {
+    const editions = (t.editions || []).length;
+    return h('a', { class: 'book-card', href: titleUrl(t.id) },
+      h('div', { class: 'book-cover-wrap' }, h('span', { class: 'cover' }, coverOf(t)), FORMAT[t.format] ? h('span', { class: 'format-chip' }, FORMAT[t.format]) : null),
+      h('h3', {}, t.title), h('p', {}, [source, editions ? `+${editions} more source${editions === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ') || (t.authors || []).join(', ')));
+  }
+
+  // Browsing: popular lists from MangaBaka / AniList / MAL. Tapping one looks for it in your sources.
+  async function browseShelves(body, format) {
+    const shelves = format === 'novel' ? [['novels', 'Popular novels']] : format === 'manhwa' ? [['manhwa', 'Popular manhwa']] : format === 'manhua' ? [['manhua', 'Popular manhua']]
+      : format === 'manga' ? [['manga', 'Popular manga']] : [['trending', 'Trending now'], ['popular', 'Most popular'], ['top', 'Top rated'], ['manhwa', 'Popular manhwa'], ['novels', 'Popular novels']];
+    body.replaceChildren(h('p', { class: 'hint', style: 'margin:0 2px 16px' }, 'Popular lists from MangaBaka, AniList and MyAnimeList. Tap one to find it in your sources.'));
+    for (const [shelfId, name] of shelves) {
+      const row = h('div', { class: 'shelf' }, h('p', { class: 'hint' }, 'Loading…'));
+      body.append(h('section', { class: 'block' }, h('div', { class: 'section-heading' }, h('div', {}, h('span', { class: 'eyebrow' }, 'DISCOVER'), h('h2', {}, name))), row));
+      api(`/api/discovery?shelf=${shelfId}`).then((r) => {
+        if (!r.titles?.length) { row.replaceChildren(h('p', { class: 'hint' }, 'Nothing here right now.')); return; }
+        row.replaceChildren(...r.titles.slice(0, 24).map((c) => {
+          const score = c.score != null ? (c.scale === 100 ? `${c.score}%` : `${c.score}`) : '';
+          return h('a', { class: 'tile', href: discoverUrl(c.title, format), title: c.description ? c.description.slice(0, 300) : null },
+            h('span', { class: 'cover' }, coverOf(c)), h('b', {}, c.title), h('small', {}, [FORMAT[c.format] || c.format, c.year, score ? `★ ${score}` : ''].filter(Boolean).join(' · ')));
+        }));
+      }).catch((e) => row.replaceChildren(h('p', { class: 'hint' }, `Couldn't load: ${e.message}`)));
+    }
   }
 
   // ---------- More (phones): every page that isn't in the bottom bar ----------
