@@ -1,13 +1,22 @@
 /* Public app shell only. Private JSON is cached explicitly, per account, in IndexedDB. */
-const SHELL = 'omnireader-shell-64f99da4d6b7b58b-pan31';
+const SHELL = 'omnireader-shell-64f99da4d6b7b58b-pan32';
 const DOWNLOAD_PREFIX = 'omnireader-downloads-';
 const READER_ASSETS = ["/assets/AppUpdatePanel-jacks03.js","/assets/PdfReader-jacks03.js","/assets/index-jacks07.js","/assets/pdf.worker.min-CIqJB0yW.mjs"];
-const SHELL_FILES = [...READER_ASSETS, '/', '/boot.js', '/dock.js', '/autoscroll.js', '/free-pan.js', '/panels.js', '/music.js', '/music-worker.js', '/jacks-nav.js', '/suite.js', '/suite.css', '/suite-sekai.css', '/stats.js', '/anime.js', '/updates.js', '/library-sync.js', '/extras.js', '/calendar.js', '/offline.js', '/youtube-tab.js', '/library-all.js', '/games.js', '/discord.js', '/films.js', '/friends.js', '/wrapped.js', '/jacks-yotei.js', '/upnext.js', '/palette.js', '/lang.js', '/manifest.webmanifest', '/icon.svg', '/icons/icon-192.png', '/icons/icon-512.png', '/fonts/literata/Literata.woff2'];
+const SHELL_FILES = [...READER_ASSETS, '/', '/boot.js', '/dock.js', '/autoscroll.js', '/free-pan.js', '/panels.js', '/music.js', '/music-worker.js', '/jacks-nav.js', '/suite.js', '/suite.css', '/suite-sekai.css', '/stats.js', '/anime.js', '/updates.js', '/library-sync.js', '/extras.js', '/calendar.js', '/offline.js', '/youtube-tab.js', '/library-all.js', '/games.js', '/discord.js', '/films.js', '/friends.js', '/wrapped.js', '/jacks-yotei.js', '/upnext.js', '/palette.js', '/lang.js', '/manifest.webmanifest', '/icon.svg', '/icons/icon-192.png', '/icons/icon-512.png', '/fonts/literata/Literata.woff2',
+  // The new look (Sekai's rebuild), so it opens offline too.
+  '/next/', '/next/shell.js', '/next/shell.css', '/next/reader.js', '/next/offline-store.js',
+  '/fonts/jakarta/400.woff2', '/fonts/jakarta/600.woff2', '/fonts/jakarta/700.woff2', '/fonts/jakarta/800.woff2'];
 
 async function isAppShell(response) {
   if (!response.ok || response.redirected || !response.headers.get('content-type')?.includes('text/html')) return false;
   try { if (new URL(response.url).origin !== self.location.origin) return false; } catch { return false; }
   return (await response.clone().text()).includes('data-omnireader-shell="1"');
+}
+
+async function isNextShell(response) {
+  if (!response.ok || response.redirected || !response.headers.get('content-type')?.includes('text/html')) return false;
+  try { if (new URL(response.url).origin !== self.location.origin) return false; } catch { return false; }
+  return (await response.clone().text()).includes('data-sekai-next="1"');
 }
 
 async function cacheShellFiles(cache, paths) {
@@ -98,11 +107,12 @@ self.addEventListener('fetch', event => {
   if (request.mode === 'navigate') {
     event.respondWith((async () => {
       const cache = await caches.open(SHELL);
+      const next = url.pathname === '/next' || url.pathname.startsWith('/next/');
       try {
         const response = await fetch(request);
-        if (await isAppShell(response)) await cache.put('/', response.clone());
+        if (next ? await isNextShell(response) : await isAppShell(response)) await cache.put(next ? '/next/' : '/', response.clone());
         return response;
-      } catch { return await cache.match('/') || new Response('Connect once to install the Sekai offline interface.', { status: 503 }); }
+      } catch { return await cache.match(next ? '/next/' : '/') || new Response('Connect once to install the Sekai offline interface.', { status: 503 }); }
     })());
     return;
   }

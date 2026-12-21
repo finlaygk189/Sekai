@@ -74,7 +74,7 @@
     { sep: true },
     { id: 'books', label: 'My books', href: '#/books' },
     { id: 'sources', label: 'Sources', href: '#/sources' },
-    { id: 'downloads', label: 'Offline', href: '/downloads', old: true },
+    { id: 'downloads', label: 'Offline', href: '#/downloads' },
     { id: 'settings', label: 'Settings', href: '#/settings' },
   ];
   const TABBAR = ['home', 'anime', 'collection', 'updates', 'more'];
@@ -101,6 +101,9 @@
     if (path.startsWith('/#/')) { location.hash = path.slice(1); return; }
     if (path.startsWith('#/')) { location.hash = path; return; }
     if (path === '/sources') { location.hash = '#/sources'; return; }
+    if (path === '/downloads') { location.hash = '#/downloads'; return; }
+    const read = path.match(/^\/read\/([^/?#]+)\/([^/?#]+)/);
+    if (read) { location.hash = `#/read/${read[1]}/${read[2]}`; return; }
     if (path.startsWith('/discover')) { location.hash = `#/discover${path.slice('/discover'.length)}`; return; }
     const title = path.match(/^\/title\/([^?#]+)/);
     if (title) { location.hash = `#/title/${title[1]}`; return; }
@@ -120,9 +123,11 @@
     const id = view ? view.id : (path.replace(/^\//, '').split('/')[0] || 'home');
     const key = path + '?' + params;
     if (mounted && mounted.key === key) return;
+    document.body.classList.toggle('reading', id === 'read');
     if (mounted?.view?.unmount) try { mounted.view.unmount(); } catch { /* */ }
+    if (mounted?.reading) window.SekaiReader?.close();
     for (const el of $('#main').children) el._unfold?.();
-    mounted = { key, view };
+    mounted = { key, view, reading: id === 'read' };
     homeDash = null;
     main.replaceChildren();
     window.scrollTo(0, 0);
@@ -135,6 +140,14 @@
       catch (e) { host.textContent = 'This page failed to load: ' + e.message; console.error(e); }
       foldHeading(host);
     } else if (id === 'settings') { title = 'Settings'; renderSettings(main, params); }
+    else if (id === 'read') {
+      const [, , rawTitle, rawChapter] = path.split('/');
+      window.SekaiReader.pageHooks = () => pageHooks;
+      window.SekaiReader.open(main, decodeURIComponent(rawTitle || ''), decodeURIComponent(rawChapter || ''), { api, toast, go });
+      markNav(null);
+      return;
+    }
+    else if (id === 'downloads') { title = 'Offline'; renderDownloads(main); }
     else if (id === 'books') { title = 'My books'; renderBooks(main); }
     else if (id === 'sources') { title = 'Sources'; renderSources(main); }
     else if (id === 'discover') { title = 'Discover'; renderDiscover(main, params); }
@@ -207,12 +220,12 @@
     const a = e.target.closest('a[href]');
     if (!a || e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || e.button || a.target === '_blank') return;
     const href = a.getAttribute('href');
-    if (href.startsWith('/#') || href === '/' || href.startsWith('/title/')) { e.preventDefault(); go(href); }
+    if (href.startsWith('/#') || href === '/' || href.startsWith('/title/') || href.startsWith('/read/') || href === '/downloads' || href === '/sources') { e.preventDefault(); go(href); }
   });
 
   // ---------- Home ----------
   const coverOf = (t) => (t?.coverUrl ? h('img', { src: t.coverUrl, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', onerror: (e) => e.target.replaceWith(h('span', { class: 'ph' }, t.title || '')) }) : h('span', { class: 'ph' }, t?.title || ''));
-  const readUrl = (p) => `/read/${encodeURIComponent(p.titleId)}/${encodeURIComponent(p.chapterId)}`;
+  const readUrl = (p) => `#/read/${encodeURIComponent(p.titleId)}/${encodeURIComponent(p.chapterId)}`;
   const titleUrl = (id) => `#/title/${encodeURIComponent(id)}`;
   const chapterName = (p) => p.chapterTitle || (p.chapterNumber != null ? `Chapter ${p.chapterNumber}` : 'Next chapter');
   const pctOf = (p, t) => (t?.chapterCount && p.chapterNumber ? Math.min(100, Math.round((100 * p.chapterNumber) / t.chapterCount)) : null);
@@ -406,7 +419,7 @@
 
     const extra = h('div', { class: 'title-links' },
       title.url ? h('a', { class: 'text-link', href: title.url, target: '_blank', rel: 'noopener' }, 'Open on the source ↗') : null,
-      h('a', { class: 'text-link', href: `/title/${encodeURIComponent(id)}` }, 'Downloads, editions and more on the old page ↗'),
+      h('a', { class: 'text-link', href: `/title/${encodeURIComponent(id)}` }, 'Other editions on the old page ↗'),
       title.providerId === 'local' ? h('button', { class: 'text-link', type: 'button', style: 'color:var(--danger)', onclick: async () => {
         if (!confirm(`Delete ${title.title}? The imported file and its reading progress are removed from Sekai.`)) return;
         try { await api(`/api/imports/${encodeURIComponent(id)}`, { method: 'DELETE' }); toast('Deleted.'); location.hash = '#/books'; } catch (e) { toast(e.message); }
@@ -635,6 +648,38 @@
 
     await drawMine();
     findSources(true);
+  }
+
+  // ---------- Offline: chapters downloaded on this device ----------
+  const size = (n) => { if (!n) return '0 MB'; const u = ['B', 'KB', 'MB', 'GB'], i = Math.min(3, Math.floor(Math.log(n) / Math.log(1024))); return `${(n / 1024 ** i).toFixed(i > 1 ? 1 : 0)} ${u[i]}`; };
+  async function renderDownloads(main) {
+    const page = h('div', { class: 'page-enter downloads-page' });
+    main.append(page);
+    const O = window.SekaiOffline;
+    if (!O?.supported()) {
+      page.append(h('div', { class: 'card empty' }, 'Downloads need Sekai\'s https address (the one with the padlock). Open Sekai from the apps menu or your home screen to use them.'));
+      return;
+    }
+    const head = h('div', { class: 'card storage' }), list = h('div', { class: 'suite-list' }), addon = h('div', { class: 'old-settings-host', hidden: true });
+    page.append(head, h('p', { class: 'hint', style: 'margin:10px 2px 16px' }, 'Downloaded chapters are kept on this device and open with no connection. Phones, iPhones especially, can clear them when storage runs low, so check before travelling.'), list, addon);
+    // The auto-download add-on (keep the next few chapters of what you're reading) adds its card here.
+    for (const hook of pageHooks) if (hook.test({ pathname: '/downloads', search: '', hash: '' })) try { hook.run(addon); } catch (e) { console.error(e); }
+    setTimeout(() => { const card = addon.querySelector('.settings-card'); if (card) { card.classList.add('addon-card', 'card'); page.insertBefore(card, list); } }, 600);
+    const draw = async () => {
+      const [items, st] = await Promise.all([O.list().catch(() => []), O.storage()]);
+      const ready = items.filter((d) => d.status === 'complete');
+      head.replaceChildren(h('b', {}, `${ready.length} chapter${ready.length === 1 ? '' : 's'} ready offline`),
+        h('span', { class: 'hint' }, `${size(st.usage)} used on this device${st.quota ? ` of about ${size(st.quota)}` : ''}`),
+        h('div', { class: 'bar', style: 'max-width:none;margin:4px 0 0' }, h('i', { style: `width:${st.quota ? Math.min(100, (100 * st.usage) / st.quota) : 0}%` })));
+      if (!items.length) { list.replaceChildren(h('div', { class: 'suite-row' }, h('span', { class: 'hint' }, 'Nothing downloaded yet. In the reader, tap the download button at the top.'))); return; }
+      list.replaceChildren(...items.map((d) => h('div', { class: 'suite-row source-row' },
+        h('span', { class: 'cover', style: 'width:40px;flex:none' }, coverOf(d.title)),
+        h('span', { class: 'suite-row-txt' }, h('b', {}, d.title?.title || 'Saved story'), h('span', {}, `${d.chapterTitle || 'Chapter'} · ${size(d.bytes)}${d.status === 'complete' ? '' : d.status === 'failed' ? ' · didn\'t finish' : ' · downloading'}`)),
+        d.status === 'complete' ? h('a', { class: 'secondary small-btn', href: readUrl({ titleId: d.titleId, chapterId: d.chapterId }) }, 'Read') : null,
+        h('button', { class: 'text-link', type: 'button', style: 'color:var(--danger)', onclick: async () => { await O.remove(d.chapterId); toast('Removed from this device.'); draw(); } }, 'Remove'))));
+    };
+    addEventListener('omnireader:offline-changed', () => page.isConnected && draw());
+    draw();
   }
 
   // ---------- More (phones): every page that isn't in the bottom bar ----------
