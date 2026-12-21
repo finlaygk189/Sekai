@@ -343,3 +343,18 @@ html:has(body.reading) { background: #000; }
 /* Offline page */
 .downloads-page { max-width: 760px; }
 .storage { display: flex; flex-direction: column; gap: 4px; }
+
+/* Very wide screens (ultrawide monitors): fill more of the space beside the sidebar; reading pages stay a readable width */
+@media (min-width: 1800px) {
+  body { grid-template-columns: 260px 1fr; }
+  .page { max-width: 1760px; padding-left: 32px; padding-right: 32px; }
+  .top { margin-left: -32px; margin-right: -32px; padding-left: 32px; padding-right: 32px; }
+  .shelf { grid-auto-columns: 168px; gap: 18px; }
+  .book-grid { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+  .title-page { max-width: 1200px; }
+}
+@media (min-width: 2400px) {
+  .page { max-width: 2300px; }
+  .shelf { grid-auto-columns: 184px; }
+  .book-grid { grid-template-columns: repeat(auto-fill, minmax(184px, 1fr)); }
+}
