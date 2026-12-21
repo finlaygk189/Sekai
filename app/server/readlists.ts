@@ -10,6 +10,116 @@ type List = { id: string; name: string; about: string; source?: string; items: I
 
 const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
 
+// Marvel Comics app (marvelcomicsapp.com) issue numbers, from its public catalogue.
+// Multi-issue entries point at their first issue. A link the user saves still wins.
+const MARVEL_IDS: Record<string, number> = {
+  'av12-1': 16899,
+  'av12-2': 16902,
+  'av12-3': 16903,
+  'av12-4': 16904,
+  'av12-5': 16905,
+  'av12-6': 16909,
+  'av12-7': 16911,
+  'av12-8': 16907,
+  'av12-9': 16917,
+  'av12-10': 16919,
+  'av12-11': 16914,
+  'av12-12': 16916,
+  'av12-13': 16921,
+  'av12-14': 16920,
+  'av12-15': 16929,
+  'av12-16': 16927,
+  'av12-17': 16930,
+  'av12-18': 16933,
+  'av12-19': 16935,
+  'av12-20': 16932,
+  'av12-21': 16937,
+  'av12-22': 16943,
+  'av12-23': 16940,
+  'av12-24': 16942,
+  'av12-25': 16945,
+  'av12-26': 16948,
+  'av12-27': 16946,
+  'av12-28': 16953,
+  'av12-29': 16956,
+  'av12-30': 16954,
+  'av12-31': 16955,
+  'av12-32': 16958,
+  'av12-33': 16962,
+  'av12-34': 16961,
+  'av12-34.1': 11827,
+  'av12-34.2': 11828,
+  'av12-35': 16967,
+  'av12-36': 16966,
+  'av12-37': 16971,
+  'av12-38': 16972,
+  'av12-39': 16968,
+  'av12-40': 16970,
+  'av12-41': 16974,
+  'av12-42': 16976,
+  'av12-43': 16979,
+  'av12-44': 16975,
+  'na13-1': 17023,
+  'na13-2': 17025,
+  'na13-3': 17021,
+  'na13-4': 17026,
+  'na13-5': 17027,
+  'na13-6': 17031,
+  'na13-7': 17037,
+  'na13-8': 17032,
+  'na13-9': 17034,
+  'na13-10': 17036,
+  'na13-11': 17039,
+  'na13-12': 17042,
+  'na13-13': 17043,
+  'na13-14': 17048,
+  'na13-15': 17052,
+  'na13-16': 17046,
+  'na13-17': 17047,
+  'na13-18': 17058,
+  'na13-19': 17056,
+  'na13-20': 17059,
+  'na13-21': 17060,
+  'na13-22': 17061,
+  'na13-23': 17065,
+  'na13-24': 17067,
+  'na13-25': 11832,
+  'na13-26': 11833,
+  'na13-27': 11835,
+  'na13-28': 11836,
+  'na13-29': 11834,
+  'na13-30': 11837,
+  'na13-31': 11839,
+  'na13-32': 11840,
+  'na13-33': 11838,
+  'na13-annual-1': 17948,
+  'inf-1': 17397,
+  'inf-2': 17395,
+  'inf-3': 17396,
+  'inf-4': 17400,
+  'inf-5': 17402,
+  'inf-6': 17404,
+  'aw-17': 36579,
+  'aw-18': 11941,
+  'aw-19': 11942,
+  'aw-20': 36580,
+  'aw-21': 11943,
+  'sw15-0': 12467,
+  'sw15-1': 12474,
+  'sw15-2': 12475,
+  'sw15-3': 12472,
+  'sw15-4': 12480,
+  'sw15-5': 12482,
+  'sw15-6': 12483,
+  'sw15-7': 12486,
+  'sw15-8': 12488,
+  'sw15-9': 12485,
+  'original-sin': 17868,
+  'cap-21-22': 16869,
+  'ultimates-hickman': 15983,
+};
+const marvelLink = (id: string) => MARVEL_IDS[id] ? `https://www.marvelcomicsapp.com/viewer/${MARVEL_IDS[id]}` : null;
+
 function hickman(): List {
   const items: Item[] = [];
   let section = '';
@@ -32,7 +142,7 @@ function hickman(): List {
   range(25, 34).forEach(n => AV(n));
   items.push({ id: 'original-sin', label: 'Original Sin (2014) #1–8', section, optional: true, note: 'The summer event Avengers #29–34 sit alongside. Not needed for Hickman\'s story.' });
   range(16, 23).forEach(n => NA(n));
-  items.push({ id: 'cap-21-22', label: 'Captain America (2013) #21–22', section, optional: true, note: 'Rick Remender: how Cap ended up where he is in Time Runs Out.' });
+  items.push({ id: 'cap-21-22', label: 'Captain America (2012) #21–22', section, optional: true, note: 'Rick Remender: how Cap ended up where he is in Time Runs Out.' });
 
   section = 'Time Runs Out';
   AW(17);
@@ -69,7 +179,7 @@ export function readlistRoutes(db: DB) {
     const marks = new Map((db.prepare('SELECT * FROM jacks_readlist_items WHERE user_id=? AND list_id=?').all(uid, l.id) as any[]).map(r => [String(r.item_id), r]));
     const st: any = db.prepare('SELECT * FROM jacks_readlist_state WHERE user_id=? AND list_id=?').get(uid, l.id) || {};
     const skipOpt = !!st.skip_optional;
-    const items = l.items.map(i => { const m: any = marks.get(i.id); return { ...i, done: !!m?.done_at, doneAt: m?.done_at || null, skipped: !!m?.skipped, link: m?.link || null }; });
+    const items = l.items.map(i => { const m: any = marks.get(i.id); return { ...i, done: !!m?.done_at, doneAt: m?.done_at || null, skipped: !!m?.skipped, link: m?.link || marvelLink(i.id), ownLink: !!m?.link }; });
     const counted = items.filter(i => !(skipOpt && i.optional) && !i.skipped);
     const next = counted.find(i => !i.done) || null;
     return { id: l.id, name: l.name, about: l.about, source: l.source, custom: !BUILT_IN.some(b => b.id === l.id), skipOptional: skipOpt, started: !!st.started_at,

@@ -70,7 +70,7 @@
           <div class="lab">${esc(it.label)}${it.optional ? '<span class="opt">optional</span>' : ''}</div>
           <div class="acts"><button type="button" data-act="open">${it.link ? 'Read' : 'Find'}</button><button type="button" data-act="more" aria-label="More for ${esc(it.label)}">⋯</button></div>
           ${it.note ? `<div class="note">${esc(it.note)}</div>` : ''}
-          ${openLinkFor.has(it.id) ? `<div class="linkbox"><input type="url" placeholder="Paste its link from Marvel, like ${MARVEL}/viewer/594" value="${esc(it.link || '')}"><button type="button" class="btn" data-act="savelink">Save</button></div>
+          ${openLinkFor.has(it.id) ? `<div class="linkbox"><input type="url" placeholder="${it.link ? 'Already linked. Paste a different Marvel link to change it' : `Paste its link from Marvel, like ${MARVEL}/viewer/594`}" value="${esc(it.ownLink ? it.link : '')}"><button type="button" class="btn" data-act="savelink">Save</button></div>
             <div class="note">${it.optional ? `<a href="#" data-act="skip">${it.skipped ? 'Count this one again' : 'Skip this one'}</a>` : ''}</div>` : ''}
         </div>`);
       }
@@ -84,7 +84,7 @@
             <button type="button" class="btn main" data-act="read-next">${next.link ? 'Read in Marvel' : 'Find in Marvel'}</button>
             <button type="button" class="btn" data-act="done-next">Done, next issue</button></div>` : `<p class="big">All read. Nice.</p>`}
           <label class="sw"><input type="checkbox" data-act="skipopt" ${l.skipOptional ? 'checked' : ''}> Skip the optional issues</label>
-          <p class="muted">The pages open in Marvel's app; tick each one off here when you've read it. Tap ⋯ on an issue to save its Marvel link, so Read goes straight to it next time.</p>
+          <p class="muted">The pages open in Marvel's app; tick each one off here when you've read it. Every issue already links straight to its page in Marvel's reader. If one's wrong, tap ⋯ to paste a different link.</p>
         </div>
         <div>${rows.join('')}</div>
         ${l.custom ? '<button type="button" class="btn" data-act="delete" style="align-self:flex-start;color:var(--danger,#d33)">Delete this list</button>' : ''}
@@ -100,7 +100,7 @@
         if (act === 'tick') await save(it, { done: !it.done });
         else if (act === 'open') openIssue(it);
         else if (act === 'more') { openLinkFor.has(it.id) ? openLinkFor.delete(it.id) : openLinkFor.add(it.id); draw(); root.querySelector(`.issue[data-id="${CSS.escape(it.id)}"] input`)?.focus(); }
-        else if (act === 'savelink') { const v = row.querySelector('input').value.trim(); openLinkFor.delete(it.id); await save(it, { link: v }); toast(v ? 'Link saved. Read goes straight there now.' : 'Link removed.'); }
+        else if (act === 'savelink') { const v = row.querySelector('input').value.trim(); openLinkFor.delete(it.id); await save(it, { link: v }); toast(v ? 'Link saved. Read goes straight there now.' : (it.ownLink ? 'Back to the built-in link.' : 'Nothing to save.')); }
         else if (act === 'skip') { e.preventDefault(); openLinkFor.delete(it.id); await save(it, { skipped: !it.skipped }); }
         else if (act === 'read-next') { await api(`/api/readlists/${encodeURIComponent(l.id)}`, { method: 'PUT', body: { started: true } }); openIssue(l.next); }
         else if (act === 'done-next') { const was = l.next; await save(was, { done: true }); toast(l.next ? `Next: ${l.next.label}` : 'That\'s the whole list.'); }
