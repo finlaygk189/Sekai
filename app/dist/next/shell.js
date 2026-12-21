@@ -72,6 +72,7 @@
     collection: '<path d="m16 6 4 14"/><path d="M12 6v14"/><path d="M8 8v12"/><path d="M4 4v16"/>',
     updates: '<path d="M10.3 21a2 2 0 0 0 3.4 0"/><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/>',
     stats: '<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9M13 17V5M8 17v-3"/>',
+    readlists: '<path d="M4 5h11M4 10h11M4 15h7M4 20h16"/><path d="M15 15l2.5 2.5L22 12.5"/>',
     games: '<rect width="20" height="12" x="2" y="6" rx="2"/><path d="M6 12h4M8 10v4M15 13h.01M18 11h.01"/>',
     films: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v18M17 3v18M3 7.5h4M3 12h18M3 16.5h4M17 7.5h4M17 16.5h4"/>',
     calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
@@ -95,6 +96,7 @@
     { id: 'updates', label: 'Updates', href: '#/updates' },
     { id: 'stats', label: 'Stats', href: '#/stats' },
     { id: 'games', label: 'Games', href: '#/games' },
+    { id: 'readlists', label: 'Reading lists', href: '#/readlists' },
     { sep: true },
     { id: 'books', label: 'My books', href: '#/books' },
     { id: 'sources', label: 'Sources', href: '#/sources' },
@@ -102,7 +104,7 @@
     { id: 'settings', label: 'Settings', href: '#/settings' },
   ];
   const TABBAR = ['home', 'anime', 'collection', 'updates', 'more'];
-  const MORE_EXTRA = [{ id: 'readlists', label: 'Reading lists', href: '#/readlists' }, { id: 'films', label: 'Films & TV', href: '#/films' }, { id: 'calendar', label: 'This week', href: '#/calendar' }, { id: 'wrapped', label: `${new Date().getFullYear()} Wrapped`, href: '#/wrapped' }];
+  const MORE_EXTRA = [{ id: 'films', label: 'Films & TV', href: '#/films' }, { id: 'calendar', label: 'This week', href: '#/calendar' }, { id: 'wrapped', label: `${new Date().getFullYear()} Wrapped`, href: '#/wrapped' }];
 
   // ---------- The interface add-ons use (same as the old Sekai's) ----------
   const views = [], homeHooks = [], pageHooks = [], badges = {};
