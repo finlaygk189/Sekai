@@ -100,6 +100,8 @@
     if (path === '/#manga') { location.hash = '#/home?mode=manga'; return; }
     if (path.startsWith('/#/')) { location.hash = path.slice(1); return; }
     if (path.startsWith('#/')) { location.hash = path; return; }
+    const title = path.match(/^\/title\/([^?#]+)/);
+    if (title) { location.hash = `#/title/${title[1]}`; return; }
     location.href = path;  // the old Sekai's pages: /title/…, /read/…, /discover, /settings…
   }
 
@@ -131,6 +133,7 @@
       catch (e) { host.textContent = 'This page failed to load: ' + e.message; console.error(e); }
       foldHeading(host);
     } else if (id === 'settings') { title = 'Settings'; renderSettings(main, params); }
+    else if (id === 'title') { title = 'Series'; renderTitle(main, decodeURIComponent(path.slice('/title/'.length))); }
     else if (id === 'more') { title = 'More'; renderMore(main); }
     else { renderHome(main, params); }
     $('#title').textContent = title;
@@ -171,7 +174,7 @@
     drawBadges();
   }
   function markNav(id) {
-    const inMore = !TABBAR.includes(id) && id !== 'home';
+    const inMore = !TABBAR.includes(id) && [...PAGES, ...MORE_EXTRA].some((p) => p.id === id);  // a series' page isn't under More
     for (const a of document.querySelectorAll('#side-nav [data-id], #tabbar [data-id]')) {
       const on = a.dataset.id === id || (a.closest('#tabbar') && a.dataset.id === 'more' && inMore);
       if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
@@ -199,13 +202,13 @@
     const a = e.target.closest('a[href]');
     if (!a || e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || e.button || a.target === '_blank') return;
     const href = a.getAttribute('href');
-    if (href.startsWith('/#') || href === '/') { e.preventDefault(); go(href); }
+    if (href.startsWith('/#') || href === '/' || href.startsWith('/title/')) { e.preventDefault(); go(href); }
   });
 
   // ---------- Home ----------
   const coverOf = (t) => (t?.coverUrl ? h('img', { src: t.coverUrl, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', onerror: (e) => e.target.replaceWith(h('span', { class: 'ph' }, t.title || '')) }) : h('span', { class: 'ph' }, t?.title || ''));
   const readUrl = (p) => `/read/${encodeURIComponent(p.titleId)}/${encodeURIComponent(p.chapterId)}`;
-  const titleUrl = (id) => `/title/${encodeURIComponent(id)}`;
+  const titleUrl = (id) => `#/title/${encodeURIComponent(id)}`;
   const chapterName = (p) => p.chapterTitle || (p.chapterNumber != null ? `Chapter ${p.chapterNumber}` : 'Next chapter');
   const pctOf = (p, t) => (t?.chapterCount && p.chapterNumber ? Math.min(100, Math.round((100 * p.chapterNumber) / t.chapterCount)) : null);
 
@@ -267,6 +270,140 @@
     if (!items.length || !dash.isConnected) return;
     dash.append(shelf('ANIME', 'Airing in the next 24 hours', '/#/calendar', items.slice(0, 12).map((i) =>
       tile(`/#/anime/${i.mediaId}`, { title: i.title, coverUrl: i.coverUrl }, `Ep ${i.episode} · ${new Date(i.at).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`))));
+  }
+
+  // ---------- A series: cover, details, library status and its chapters ----------
+  const STATUS = [['reading', 'Reading'], ['planned', 'Plan to read'], ['completed', 'Completed'], ['on-hold', 'On hold'], ['dropped', 'Dropped']];
+  const FORMAT = { manga: 'Manga', manhwa: 'Manhwa', manhua: 'Manhua', webtoon: 'Webtoon', novel: 'Novel', comic: 'Comic', book: 'Book', unknown: '' };
+  const chapterLabel = (c) => {
+    const n = c.number != null ? `Chapter ${c.number}` : '';
+    const name = c.title && c.title !== n && !/^chapter\s*[\d.]+$/i.test(c.title.trim()) ? c.title : '';
+    return [c.volume ? `Vol. ${c.volume}` : '', n, name].filter(Boolean).join(' · ') || c.title || 'Chapter';
+  };
+
+  async function renderTitle(main, id) {
+    const page = h('div', { class: 'title-page page-enter' }, h('p', { class: 'hint' }, 'Loading…'));
+    main.append(page);
+    let title = null, entry = null, detail = null, history = [], ratings = null;
+    // Quick first: what Sekai already knows (library or last search), then the source for chapters.
+    const [preview, lib, hist] = await Promise.all([
+      api(`/api/titles/${encodeURIComponent(id)}/preview`).catch(() => null),
+      api('/api/library').catch(() => ({ entries: [] })),
+      api(`/api/history?titleId=${encodeURIComponent(id)}&includeTitle=0`).catch(() => ({ history: [] })),
+    ]);
+    if (!page.isConnected) return;
+    entry = lib.entries.find((e) => e.title.id === id || (e.linkedSources || []).some((l) => l.id === id)) || null;
+    title = preview?.title || entry?.title || null;
+    history = hist.history || [];
+    const state = { sort: 'desc', q: '', shown: 80, chaptersError: '' };
+    let ctx = null;
+    const draw = () => { ctx = Object.assign(ctx || {}, { id, title, entry: ctx ? ctx.entry : entry, detail, history, ratings, state, reload }); drawTitle(page, ctx); };
+    const reload = async (refresh) => {
+      state.chaptersError = '';
+      try { detail = await api(`/api/titles/${encodeURIComponent(id)}${refresh ? '?refresh=1' : ''}`); title = detail.title; }
+      catch (e) { state.chaptersError = e.message; }
+      if (page.isConnected) draw();
+      // The source is still fetching new chapters in the background: look again shortly.
+      if (detail?.chapterState?.updating && page.isConnected) setTimeout(() => page.isConnected && reload(false), 4000);
+    };
+    if (title) draw();
+    await reload(false);
+    if (!title) { page.replaceChildren(h('div', { class: 'card empty' }, state.chaptersError || 'This series couldn\'t be found.')); return; }
+    api(`/api/ratings/${encodeURIComponent(id)}`).then((r) => { ratings = r; if (page.isConnected) draw(); }).catch(() => {});
+  }
+
+  function drawTitle(page, ctx) {
+    const { id, title, entry, detail, history, ratings, state } = ctx;
+    $('#title').textContent = FORMAT[title.format] || 'Series';
+    document.title = `${title.title} · Sekai`;
+    const chapters = detail?.chapters || [];
+    const progress = entry?.progress || history[0] || null;
+    const readIds = new Set(history.filter((p) => p.completed || (progress && p.chapterId !== progress.chapterId)).map((p) => p.chapterId));
+    // Chapters come newest first from most sources; "next" is the one after where you are.
+    const ordered = [...chapters].sort((a, b) => (a.number ?? 0) - (b.number ?? 0));
+    const at = progress ? ordered.findIndex((c) => c.id === progress.chapterId) : -1;
+    const next = progress ? (progress.completed ? ordered[at + 1] : ordered[at]) || ordered[at] : ordered.find((c) => c.readable) || ordered[0];
+    const resumeHref = progress && !progress.completed ? readUrl(progress) : next ? readUrl({ titleId: id, chapterId: next.id }) : null;
+    const resumeText = progress ? (progress.completed && next && next.id !== progress.chapterId ? `Read ${chapterLabel(next)}` : `Resume ${chapterName(progress)}`) : 'Start reading';
+
+    // Library status: a select that adds, moves or removes.
+    const status = h('select', { 'aria-label': 'Library status', class: 'status-select' },
+      h('option', { value: '' }, entry ? 'Remove from library' : '+ Add to library'),
+      STATUS.map(([v, l]) => h('option', { value: v, selected: entry?.status === v ? true : null }, l)));
+    if (!entry) status.value = '';
+    status.addEventListener('change', async () => {
+      try {
+        if (!status.value) {
+          if (!entry || !confirm(`Remove ${title.title} from your library? Your reading progress stays.`)) { status.value = entry?.status || ''; return; }
+          await api(`/api/library/${encodeURIComponent(entry.id)}`, { method: 'DELETE' }); ctx.entry = null; toast('Removed from your library.');
+        } else if (!entry) {
+          ctx.entry = (await api('/api/library', { method: 'POST', body: { title, status: status.value } })).entry; toast('Added to your library.');
+        } else {
+          ctx.entry = (await api(`/api/library/${encodeURIComponent(entry.id)}`, { method: 'PATCH', body: { status: status.value } })).entry; toast('Saved.');
+        }
+      } catch (e) { toast(e.message); }
+      drawTitle(page, ctx);
+    });
+    const fav = entry ? h('button', { class: `icon-btn fav${entry.favorite ? ' on' : ''}`, type: 'button', 'aria-pressed': String(!!entry.favorite), 'aria-label': entry.favorite ? 'Favourite (tap to remove)' : 'Add to favourites',
+      html: svg('<path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7z"/>'),
+      onclick: async () => {
+        try { ctx.entry = (await api(`/api/library/${encodeURIComponent(entry.id)}`, { method: 'PATCH', body: { favorite: !entry.favorite } })).entry; drawTitle(page, ctx); }
+        catch (e) { toast(e.message); }
+      } }) : null;
+
+    const score = (r, name) => (r?.status === 'rated' && r.score != null ? h(r.url ? 'a' : 'span', { class: 'rating', href: r.url || null, target: r.url ? '_blank' : null, rel: 'noopener' },
+      h('b', {}, r.scale === 100 ? `${r.score}%` : r.score.toFixed(2)), h('span', {}, name)) : null);
+    const desc = (title.description || '').trim();
+    const descEl = desc ? h('p', { class: 'desc clamp' }, desc) : null;
+    const more = desc.length > 260 ? h('button', { class: 'text-link', type: 'button', onclick: () => { descEl.classList.toggle('clamp'); more.textContent = descEl.classList.contains('clamp') ? 'More' : 'Less'; } }, 'More') : null;
+
+    const head = h('div', { class: 'title-head' },
+      h('div', { class: 'cover title-cover' }, coverOf(title)),
+      h('div', { class: 'title-info' },
+        h('div', { class: 'kicker' }, [FORMAT[title.format], title.status && title.status !== 'unknown' ? title.status[0].toUpperCase() + title.status.slice(1) : '',
+          chapters.length ? `${chapters.length} chapters` : title.chapterCount ? `${title.chapterCount} chapters` : ''].filter(Boolean).join(' · ')),
+        h('h2', { class: 'title-name' }, title.title),
+        title.authors?.length ? h('p', { class: 'muted' }, title.authors.join(', ')) : null,
+        ratings ? h('div', { class: 'ratings' }, score(ratings.anilist, 'AniList'), score(ratings.mal, 'MyAnimeList')) : null,
+        h('div', { class: 'title-actions' },
+          resumeHref ? h('a', { class: 'primary', href: resumeHref }, '▶ ', resumeText) : h('span', { class: 'hint' }, state.chaptersError ? '' : 'Loading chapters…'),
+          h('div', { class: 'title-actions-row' }, status, fav))));
+    const genres = title.genres?.length ? h('div', { class: 'genres' }, title.genres.slice(0, 12).map((g) => h('span', { class: 'tag' }, g))) : null;
+
+    // Chapters
+    const q = state.q.trim().toLowerCase();
+    let list = state.sort === 'desc' ? [...ordered].reverse() : ordered;
+    if (q) list = list.filter((c) => chapterLabel(c).toLowerCase().includes(q) || String(c.number ?? '').startsWith(q));
+    const search = h('input', { type: 'search', placeholder: 'Find a chapter', 'aria-label': 'Find a chapter', value: state.q, inputmode: 'search' });
+    search.addEventListener('input', () => { state.q = search.value; state.shown = 80; const pos = search.selectionStart; drawTitle(page, ctx); const again = page.querySelector('.chapter-tools input'); again?.focus(); again?.setSelectionRange(pos, pos); });
+    const row = (c) => {
+      const read = readIds.has(c.id) || (progress?.completed && c.id === progress.chapterId);
+      const current = progress && !progress.completed && c.id === progress.chapterId;
+      const sub = [c.group, c.publishedAt ? new Date(c.publishedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '', c.language && c.language !== 'en' ? c.language.toUpperCase() : ''].filter(Boolean).join(' · ');
+      const body = [h('span', { class: 'ch-main' }, h('b', {}, chapterLabel(c)), sub ? h('small', {}, sub) : null),
+        current ? h('span', { class: 'ch-state now' }, `${Math.round((progress.position || 0) * 100)}%`) : read ? h('span', { class: 'ch-state', 'aria-label': 'Read' }, '✓') : null];
+      if (!c.readable) return h(c.externalUrl ? 'a' : 'div', { class: 'chapter off', href: c.externalUrl || null, target: c.externalUrl ? '_blank' : null, rel: 'noopener', title: c.unavailableReason || 'Not readable here' }, body);
+      return h('a', { class: `chapter${read ? ' read' : ''}${current ? ' current' : ''}`, href: readUrl({ titleId: id, chapterId: c.id }) }, body);
+    };
+    const chapterBlock = h('section', { class: 'block' },
+      h('div', { class: 'section-heading' }, h('div', {}, h('span', { class: 'eyebrow' }, 'CHAPTERS'), h('h2', {}, chapters.length ? `${chapters.length} chapters` : 'Chapters')),
+        h('button', { class: 'text-link', type: 'button', onclick: () => ctx.reload(true) }, '↻ Check for new')),
+      detail?.chapterState?.updating ? h('p', { class: 'hint', style: 'margin:-4px 2px 10px' }, 'Checking the source for new chapters…') : null,
+      state.chaptersError ? h('div', { class: 'card empty' }, `Chapters couldn't load: ${state.chaptersError}`) : null,
+      chapters.length ? h('div', { class: 'chapter-tools' }, h('div', { class: 'input-icon', html: svg('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>') }, search),
+        h('button', { class: 'secondary', type: 'button', onclick: () => { state.sort = state.sort === 'desc' ? 'asc' : 'desc'; drawTitle(page, ctx); } }, state.sort === 'desc' ? 'Newest first' : 'Oldest first')) : null,
+      chapters.length ? h('div', { class: 'chapters' }, list.slice(0, state.shown).map(row)) : (!state.chaptersError && detail ? h('div', { class: 'card empty' }, 'No chapters from this source yet.') : null),
+      list.length > state.shown ? h('button', { class: 'secondary', type: 'button', style: 'width:100%;margin-top:10px', onclick: () => { state.shown += 200; drawTitle(page, ctx); } }, `Show ${Math.min(200, list.length - state.shown)} more`) : null);
+
+    const series = detail?.series?.books?.length > 1 ? h('section', { class: 'block' },
+      h('div', { class: 'section-heading' }, h('div', {}, h('span', { class: 'eyebrow' }, 'SERIES'), h('h2', {}, detail.series.name))),
+      h('div', { class: 'shelf' }, detail.series.books.map((b) => tile(titleUrl(b.id), b, b.id === id ? 'This one' : '')))) : null;
+
+    const extra = h('div', { class: 'title-links' },
+      title.url ? h('a', { class: 'text-link', href: title.url, target: '_blank', rel: 'noopener' }, 'Open on the source ↗') : null,
+      h('a', { class: 'text-link', href: `/title/${encodeURIComponent(id)}` }, 'Downloads, editions and more on the old page ↗'));
+
+    page.replaceChildren(...[head, genres, descEl, more, extra, series, chapterBlock].filter(Boolean));
   }
 
   // ---------- More (phones): every page that isn't in the bottom bar ----------
