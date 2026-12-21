@@ -72,8 +72,8 @@
     { id: 'stats', label: 'Stats', href: '#/stats' },
     { id: 'games', label: 'Games', href: '#/games' },
     { sep: true },
-    { id: 'books', label: 'My books', href: '/library', old: true },
-    { id: 'sources', label: 'Sources', href: '/sources', old: true },
+    { id: 'books', label: 'My books', href: '#/books' },
+    { id: 'sources', label: 'Sources', href: '#/sources' },
     { id: 'downloads', label: 'Offline', href: '/downloads', old: true },
     { id: 'settings', label: 'Settings', href: '#/settings' },
   ];
@@ -100,6 +100,7 @@
     if (path === '/#manga') { location.hash = '#/home?mode=manga'; return; }
     if (path.startsWith('/#/')) { location.hash = path.slice(1); return; }
     if (path.startsWith('#/')) { location.hash = path; return; }
+    if (path === '/sources') { location.hash = '#/sources'; return; }
     if (path.startsWith('/discover')) { location.hash = `#/discover${path.slice('/discover'.length)}`; return; }
     const title = path.match(/^\/title\/([^?#]+)/);
     if (title) { location.hash = `#/title/${title[1]}`; return; }
@@ -134,6 +135,8 @@
       catch (e) { host.textContent = 'This page failed to load: ' + e.message; console.error(e); }
       foldHeading(host);
     } else if (id === 'settings') { title = 'Settings'; renderSettings(main, params); }
+    else if (id === 'books') { title = 'My books'; renderBooks(main); }
+    else if (id === 'sources') { title = 'Sources'; renderSources(main); }
     else if (id === 'discover') { title = 'Discover'; renderDiscover(main, params); }
     else if (id === 'title') { title = 'Series'; renderTitle(main, decodeURIComponent(path.slice('/title/'.length))); }
     else if (id === 'more') { title = 'More'; renderMore(main); }
@@ -403,7 +406,11 @@
 
     const extra = h('div', { class: 'title-links' },
       title.url ? h('a', { class: 'text-link', href: title.url, target: '_blank', rel: 'noopener' }, 'Open on the source ↗') : null,
-      h('a', { class: 'text-link', href: `/title/${encodeURIComponent(id)}` }, 'Downloads, editions and more on the old page ↗'));
+      h('a', { class: 'text-link', href: `/title/${encodeURIComponent(id)}` }, 'Downloads, editions and more on the old page ↗'),
+      title.providerId === 'local' ? h('button', { class: 'text-link', type: 'button', style: 'color:var(--danger)', onclick: async () => {
+        if (!confirm(`Delete ${title.title}? The imported file and its reading progress are removed from Sekai.`)) return;
+        try { await api(`/api/imports/${encodeURIComponent(id)}`, { method: 'DELETE' }); toast('Deleted.'); location.hash = '#/books'; } catch (e) { toast(e.message); }
+      } }, 'Delete this file') : null);
 
     page.replaceChildren(...[head, genres, descEl, more, extra, series, chapterBlock].filter(Boolean));
   }
@@ -482,6 +489,152 @@
         }));
       }).catch((e) => row.replaceChildren(h('p', { class: 'hint' }, `Couldn't load: ${e.message}`)));
     }
+  }
+
+  // ---------- My books: files you've imported (EPUB, PDF, CBZ…) ----------
+  const IMPORT_TYPES = '.epub,.pdf,.cbz,.cbr,.txt,.html,.htm,.md,.markdown';
+  async function renderBooks(main) {
+    const page = h('div', { class: 'page-enter' });
+    main.append(page);
+    let kind = 'serial';
+    const file = h('input', { type: 'file', accept: IMPORT_TYPES, hidden: true });
+    const status = h('p', { class: 'hint' }, 'EPUB, PDF, CBZ, CBR, TXT, HTML or Markdown, up to 80 MB each.');
+    const seg = h('div', { class: 'suite-seg', role: 'radiogroup', 'aria-label': 'What is it', style: 'grid-template-columns:1fr 1fr' });
+    const drawSeg = () => seg.replaceChildren(...[['serial', 'Light novel or comic'], ['book', 'A book']].map(([v, l]) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(kind === v), onclick: () => { kind = v; drawSeg(); } }, l)));
+    drawSeg();
+    const btn = h('button', { class: 'primary', type: 'button', onclick: () => file.click() }, '+ Import a file');
+    file.addEventListener('change', async () => {
+      const f = file.files[0]; file.value = '';
+      if (!f) return;
+      if (f.size > 80 * 1024 * 1024) { status.textContent = 'That file is over 80 MB, the most Sekai takes.'; return; }
+      btn.disabled = true; btn.textContent = 'Importing…'; status.textContent = `Reading ${f.name}…`;
+      const form = new FormData(); form.append('file', f); if (kind === 'book') form.append('category', 'book');
+      try {
+        const res = await fetch('/api/import', { method: 'POST', body: form, credentials: 'same-origin', headers: { 'X-OmniReader': '1' } });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error?.message || `Import failed (${res.status}).`);
+        toast(`Imported ${data.entry?.title?.title || f.name}.`);
+        location.hash = titleUrl(data.entry.title.id);
+      } catch (e) { status.textContent = e.message; btn.disabled = false; btn.textContent = '+ Import a file'; }
+    });
+    const grid = h('div', { class: 'book-grid' }, h('p', { class: 'hint' }, 'Loading…'));
+    page.append(h('div', { class: 'card import-card' }, h('b', {}, 'Add your own files'), seg, btn, file, status), h('div', { class: 'section-heading', style: 'margin-top:22px' }, h('div', {}, h('span', { class: 'eyebrow' }, 'IMPORTED'), h('h2', {}, 'Your files'))), grid);
+    let lib;
+    try { lib = await api('/api/library'); } catch (e) { grid.replaceChildren(h('p', { class: 'hint' }, e.message)); return; }
+    const mine = lib.entries.filter((e) => e.title.providerId === 'local' || e.title.providerId === 'books').sort((a, b) => Date.parse(b.lastReadAt || b.addedAt) - Date.parse(a.lastReadAt || a.addedAt));
+    if (!mine.length) { grid.replaceChildren(h('div', { class: 'card empty', style: 'grid-column:1/-1' }, 'Nothing imported yet. Books and comics you import show up here and read like everything else.')); return; }
+    grid.replaceChildren(...mine.map((e) => resultCard(e.title, e.progress?.chapterNumber != null ? `Chapter ${e.progress.chapterNumber}` : e.title.book ? 'Book' : `${e.title.chapterCount || 0} chapters`)));
+  }
+
+  // ---------- Sources: where manga and novels come from ----------
+  async function renderSources(main) {
+    const page = h('div', { class: 'page-enter sources-page' });
+    main.append(page);
+    const statusBox = h('div'), mineBox = h('div', {}, h('p', { class: 'hint' }, 'Loading…')), addBox = h('div'), autoBox = h('div');
+    page.append(statusBox,
+      h('section', { class: 'block' }, h('div', { class: 'section-heading' }, h('div', {}, h('span', { class: 'eyebrow' }, 'INSTALLED'), h('h2', {}, 'Your sources'))),
+        h('p', { class: 'hint', style: 'margin:-4px 2px 12px' }, 'Search looks in the sources that are on. Turn off ones you don\'t use to make it quicker.'), mineBox),
+      h('section', { class: 'block' }, h('div', { class: 'section-heading' }, h('div', {}, h('span', { class: 'eyebrow' }, 'ADD MORE'), h('h2', {}, 'Find sources'))), addBox),
+      autoBox);
+
+    const drawMine = async () => {
+      let providers;
+      try { providers = (await api('/api/providers')).providers; } catch (e) { mineBox.replaceChildren(h('p', { class: 'hint' }, e.message)); return; }
+      providers.sort((a, b) => Number(b.enabled) - Number(a.enabled) || a.name.localeCompare(b.name));
+      mineBox.replaceChildren(h('div', { class: 'suite-list' }, providers.map((p) => {
+        const sw = h('input', { type: 'checkbox', class: 'switch', checked: p.enabled ? true : null, 'aria-label': `${p.name} on` });
+        sw.addEventListener('change', async () => {
+          try { await api(`/api/providers/${encodeURIComponent(p.id)}`, { method: 'PATCH', body: { enabled: sw.checked } }); toast(`${p.name} ${sw.checked ? 'on' : 'off'}.`); }
+          catch (e) { sw.checked = !sw.checked; toast(e.message); }
+        });
+        const fails = p.health?.failures || 0, oks = p.health?.successes || 0;
+        const health = fails && fails > oks ? ' · often failing lately' : '';
+        const removable = /^(keiyoushi-|novel-|lnreader-)/.test(p.id);
+        return h('div', { class: 'suite-row source-row' },
+          h('span', { class: 'suite-row-txt' }, h('b', {}, p.name), h('span', {}, `${(p.formats || []).map((f) => FORMAT[f] || f).filter(Boolean).join(', ') || 'Reading'} · ${(p.language || '').toUpperCase()}${health}`)),
+          removable ? h('button', { class: 'text-link', type: 'button', style: 'color:var(--danger)', onclick: async () => {
+            if (!confirm(`Remove ${p.name}? Series you added from it stay in your library but won't update.`)) return;
+            try {
+              if (p.id.startsWith('keiyoushi-')) await api(`/api/extensions/sources/${encodeURIComponent(p.id)}/uninstall`, { method: 'POST' });
+              else await api(`/api/novels/extensions/${encodeURIComponent(p.id.replace(/^(novel-|lnreader-)/, ''))}/uninstall`, { method: 'POST' });
+              toast(`Removed ${p.name}.`); drawMine();
+            } catch (e) { toast(e.message); }
+          } }, 'Remove') : null,
+          h('label', { class: 'switch-wrap' }, sw));
+      })));
+    };
+
+    // The source engine (for manga extensions) can be starting up or stuck.
+    api('/api/extensions/status').then((st) => {
+      const phase = st.runtime?.phase;
+      if (phase === 'ready' || !phase) return;
+      statusBox.replaceChildren(h('div', { class: 'card', style: 'margin-bottom:16px;display:flex;flex-direction:column;gap:10px' },
+        h('b', {}, phase === 'error' ? 'Manga sources have stopped' : 'Manga sources are starting'),
+        h('p', { class: 'hint' }, st.runtime.message || (phase === 'error' ? 'Restart them to try again.' : 'This takes a minute after Sekai starts.')),
+        st.canManage ? h('button', { class: 'secondary', type: 'button', onclick: async () => { try { await api('/api/extensions/restart', { method: 'POST' }); toast('Restarting manga sources…'); } catch (e) { toast(e.message); } } }, 'Restart manga sources') : null));
+    }).catch(() => {});
+
+    // Add more: manga/comic extensions (Keiyoushi) or novel plugins (LNReader).
+    let kind = 'manga', q = '', lang = 'en', pageNo = 1;
+    const input = h('input', { type: 'search', placeholder: 'Search sources', 'aria-label': 'Search sources' });
+    const langSel = h('select', { 'aria-label': 'Language' });
+    const tabs = h('div', { class: 'pill-tabs', style: 'margin-bottom:10px' });
+    const list = h('div', { class: 'suite-list' }), more = h('button', { class: 'secondary', type: 'button', style: 'width:100%;margin-top:10px', hidden: true }, 'More');
+    const drawTabs = () => tabs.replaceChildren(...[['manga', 'Manga & comics'], ['novel', 'Novels']].map(([v, l]) => h('button', { type: 'button', class: kind === v ? 'active' : null, onclick: () => { kind = v; lang = v === 'manga' ? 'en' : 'English'; pageNo = 1; drawTabs(); findSources(true); } }, l)));
+    let timer;
+    input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { q = input.value.trim(); pageNo = 1; findSources(true); }, 300); });
+    langSel.addEventListener('change', () => { lang = langSel.value; pageNo = 1; findSources(true); });
+    more.addEventListener('click', () => { pageNo++; findSources(false); });
+    addBox.append(tabs, h('div', { class: 'library-toolbar' }, h('div', { class: 'input-icon', html: svg('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>') }, input), langSel), list, more);
+    drawTabs();
+    const action = (label, run, danger) => h('button', { class: danger ? 'text-link' : 'secondary small-btn', type: 'button', style: danger ? 'color:var(--danger)' : null, onclick: async (e) => {
+      const b = e.currentTarget; b.disabled = true; const was = b.textContent; b.textContent = '…';
+      try { await run(); toast('Done.'); await drawMine(); findSources(true); } catch (err) { toast(err.message); b.disabled = false; b.textContent = was; }
+    } }, label);
+    async function findSources(reset) {
+      if (reset) list.replaceChildren(h('div', { class: 'suite-row' }, h('span', { class: 'hint' }, 'Loading…')));
+      try {
+        if (kind === 'manga') {
+          const r = await api(`/api/extensions/catalogue?${new URLSearchParams({ q, language: lang, page: String(pageNo) })}`);
+          if (reset) { langSel.replaceChildren(...['*', ...r.languages].map((l) => h('option', { value: l, selected: l === lang ? true : null }, l === '*' ? 'All languages' : l === 'all' ? 'Multi-language' : l))); list.replaceChildren(); }
+          list.append(...r.extensions.map((x) => h('div', { class: 'suite-row source-row' },
+            h('span', { class: 'suite-row-txt' }, h('b', {}, x.name), h('span', {}, `${x.lang} · v${x.versionName}${x.obsolete ? ' · no longer maintained' : ''}`)),
+            x.installed && x.hasUpdate ? action('Update', () => api(`/api/extensions/${encodeURIComponent(x.pkgName)}/update`, { method: 'POST' })) : null,
+            x.installed ? action('Remove', () => api(`/api/extensions/${encodeURIComponent(x.pkgName)}/uninstall`, { method: 'POST' }), true)
+              : action('Install', () => api(`/api/extensions/${encodeURIComponent(x.pkgName)}/install`, { method: 'POST' })))));
+          if (!r.extensions.length && reset) list.replaceChildren(h('div', { class: 'suite-row' }, h('span', { class: 'hint' }, 'No sources match.')));
+          more.hidden = !r.hasMore;
+        } else {
+          const r = await api(`/api/novels/extensions?${new URLSearchParams({ q, language: lang })}`);
+          langSel.replaceChildren(...r.languages.map((l) => h('option', { value: l, selected: l === lang ? true : null }, l)));
+          list.replaceChildren(...(r.extensions.length ? r.extensions.slice(0, 200).map((x) => h('div', { class: 'suite-row source-row' },
+            h('span', { class: 'suite-row-txt' }, h('b', {}, x.name), h('span', {}, `${x.site ? x.site.replace(/^https?:\/\//, '').replace(/\/$/, '') : x.lang} · v${x.version}`)),
+            x.installed && x.hasUpdate ? action('Update', () => api(`/api/novels/extensions/${encodeURIComponent(x.id)}/update`, { method: 'POST' })) : null,
+            x.installed ? action('Remove', () => api(`/api/novels/extensions/${encodeURIComponent(x.id)}/uninstall`, { method: 'POST' }), true)
+              : action('Install', () => api(`/api/novels/extensions/${encodeURIComponent(x.id)}/install`, { method: 'POST' }))))
+            : [h('div', { class: 'suite-row' }, h('span', { class: 'hint' }, 'No sources match.'))]));
+          more.hidden = true;
+        }
+      } catch (e) { list.replaceChildren(h('div', { class: 'suite-row' }, h('span', { class: 'hint' }, e.status === 403 ? 'Only the server\'s owner can add sources.' : `Couldn't load the list: ${e.message}`))); more.hidden = true; }
+    }
+
+    // Updates for installed sources, checked automatically.
+    api('/api/extension-updates').then((u) => {
+      if (!u.canManage) return;
+      const row = (k, label) => {
+        const st = u.updates?.[k] || {};
+        const sw = h('input', { type: 'checkbox', class: 'switch', checked: st.enabled ? true : null, 'aria-label': label });
+        sw.addEventListener('change', async () => { try { await api(`/api/extension-updates/${k}`, { method: 'PATCH', body: { enabled: sw.checked } }); toast('Saved.'); } catch (e) { sw.checked = !sw.checked; toast(e.message); } });
+        return h('div', { class: 'suite-row source-row' }, h('span', { class: 'suite-row-txt' }, h('b', {}, label), h('span', {}, st.lastChecked ? `Last checked ${ago(st.lastChecked)}` : 'Keeps installed sources up to date')),
+          h('button', { class: 'text-link', type: 'button', onclick: async () => { try { await api(`/api/extension-updates/${k}/check`, { method: 'POST' }); toast('Checking for updates…'); } catch (e) { toast(e.message); } } }, 'Check now'),
+          h('label', { class: 'switch-wrap' }, sw));
+      };
+      autoBox.replaceChildren(h('section', { class: 'block' }, h('div', { class: 'section-heading' }, h('div', {}, h('span', { class: 'eyebrow' }, 'UPDATES'), h('h2', {}, 'Keep sources updated'))),
+        h('div', { class: 'suite-list' }, row('comics', 'Update manga sources by themselves'), row('novels', 'Update novel sources by themselves'))));
+    }).catch(() => {});
+
+    await drawMine();
+    findSources(true);
   }
 
   // ---------- More (phones): every page that isn't in the bottom bar ----------
