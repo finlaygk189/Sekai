@@ -16,7 +16,7 @@ import { updatesRoutes } from './updates';
 import { backupRoutes } from './backups';
 import { librarySync } from './library-sync';
 import { steamRoutes } from './steam';
-import { yoteiSummary, yoteiToday } from './yotei';
+import { yoteiDay, yoteiSummary, yoteiToday } from './yotei';
 import { createPhoneAlerts } from './phone-alerts';
 import { traktRoutes } from './trakt';
 import { serverMode, sekaiInstance, installServerGate, installImport, installUpdater, buildExport } from './server-mode';
@@ -370,6 +370,7 @@ export function createApp(options: AppOptions = {}) {
   });
   // Sekai: private week summary for Yotei, checked with the key in data/yotei-token (server/yotei.ts).
   app.get('/api/yotei/summary', yoteiSummary(db, dataDir, () => localProfile.current()?.id));
+  app.get('/api/yotei/day', yoteiDay(db, dataDir, () => localProfile.current()?.id));
   // Sekai: phone alerts for new chapters and episodes, switched on and given its ntfy topic by Yotei (server/phone-alerts.ts).
   const phoneAlerts = createPhoneAlerts(db, dataDir, () => localProfile.current()?.id);
   app.put('/api/yotei/alerts', express.json({ limit: '4kb' }), phoneAlerts.settingsRoute(join(dataDir, 'yotei-token')));

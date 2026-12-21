@@ -99,3 +99,65 @@ export function yoteiToday(dataDir: string, ownerId: () => string | undefined) {
     res.json(body);
   };
 }
+
+
+// Sekai: what's waiting today, for Yotei's Today page (and the hub). Same key as the summary above.
+//   waiting: new chapters you haven't read, per series;  airing: episodes of shows you're watching that air today;
+//   lastRead: the series you read most recently, to carry on;  readMinutes: reading so far today.
+export function yoteiDay(db: DB, dataDir: string, userId: () => string | undefined) {
+  const tokenFile = join(dataDir, 'yotei-token');
+  let airing: { at: number; day: string; items: { title: string; episode: number; at: number; url: string }[] } | null = null;
+
+  async function airingToday(uid: string, from: number, to: number, day: string) {
+    if (airing && airing.day === day && Date.now() - airing.at < 30 * 60_000) return airing.items;
+    let ids: number[] = [];
+    try { ids = (db.prepare("SELECT media_id FROM jacks_anime_list WHERE user_id=? AND status IN ('CURRENT','REPEATING')").all(uid) as any[]).map(r => Number(r.media_id)); } catch { return []; }
+    const items: { title: string; episode: number; at: number; url: string }[] = [];
+    for (let i = 0; i < ids.length; i += 50) {
+      const r = await fetch('https://graphql.anilist.co', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(10_000),
+        body: JSON.stringify({ query: 'query($ids:[Int],$a:Int,$b:Int){Page(perPage:50){airingSchedules(mediaId_in:$ids,airingAt_greater:$a,airingAt_lesser:$b,sort:TIME){episode airingAt media{siteUrl title{english userPreferred}}}}}',
+          variables: { ids: ids.slice(i, i + 50), a: from, b: to } }) }).catch(() => null);
+      const j: any = r?.ok ? await r.json().catch(() => null) : null;
+      if (!j) return airing?.day === day ? airing.items : [];
+      for (const a of j?.data?.Page?.airingSchedules || []) items.push({ title: a.media.title.english || a.media.title.userPreferred, episode: a.episode, at: a.airingAt, url: a.media.siteUrl });
+    }
+    items.sort((a, b) => a.at - b.at);
+    airing = { at: Date.now(), day, items };
+    return items;
+  }
+
+  return async (req: Request, res: Response) => {
+    let token = '';
+    try { token = readFileSync(tokenFile, 'utf8').trim(); } catch { /* */ }
+    const given = Buffer.from(String(req.get('authorization') || '').replace(/^Bearer\s+/i, ''));
+    if (!token || given.length !== Buffer.byteLength(token) || !timingSafeEqual(given, Buffer.from(token))) { res.sendStatus(404); return; }
+    const uid = userId();
+    if (!uid) { res.status(409).json({ error: { message: 'No library chosen yet.' } }); return; }
+    const q = z.object({ day: z.string().regex(DAY), offset: z.coerce.number().int().min(-900).max(900).default(0) }).parse(req.query);
+
+    const names = new Map<string, string>();
+    for (const r of db.prepare('SELECT title_id,title_json FROM library WHERE user_id=?').all(uid) as any[]) {
+      try { names.set(String(r.title_id), JSON.parse(r.title_json).title || 'Unknown title'); } catch { /* */ }
+    }
+    const waiting = new Map<string, number>();
+    try {
+      for (const r of db.prepare(`SELECT u.title_id, COUNT(*) AS n FROM jacks_updates u
+          WHERE u.user_id=? AND u.found_at > datetime('now','-30 days')
+          AND NOT EXISTS (SELECT 1 FROM reading_history h WHERE h.user_id=u.user_id AND h.chapter_id=u.chapter_id)
+          GROUP BY u.title_id ORDER BY MAX(u.found_at) DESC`).all(uid) as any[]) waiting.set(String(r.title_id), Number(r.n));
+    } catch { /* updates not set up yet */ }
+
+    const last: any = db.prepare('SELECT title_id FROM reading_history WHERE user_id=? ORDER BY updated_at DESC LIMIT 1').get(uid);
+    let readSeconds = 0;
+    try { readSeconds = Number((db.prepare('SELECT COALESCE(SUM(seconds),0) AS s FROM jacks_read_time WHERE user_id=? AND day=?').get(uid, q.day) as any).s); } catch { /* */ }
+
+    const start = Math.floor(Date.parse(`${q.day}T00:00:00Z`) / 1000) - q.offset * 60;
+    res.json({
+      waiting: [...waiting].map(([titleId, count]) => ({ titleId, title: names.get(titleId) || 'Unknown title', count })).slice(0, 8),
+      waitingTotal: [...waiting.values()].reduce((a, b) => a + b, 0),
+      lastRead: last ? { titleId: String(last.title_id), title: names.get(String(last.title_id)) || 'Unknown title' } : null,
+      readMinutes: Math.round(readSeconds / 60),
+      airing: await airingToday(uid, start - 1, start + 86400, q.day),
+    });
+  };
+}
