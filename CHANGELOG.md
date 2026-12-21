@@ -3,6 +3,11 @@
 Changes in Sekai (formerly Jacks-Omnireader), newest first. The base is OmniReader 3.0.8 by TheProPizza.
 
 ## 2026-12-21
+- **New look (first part of the rebuild), at `/next/`:** Sekai's screens are being rebuilt from scratch to match Yotei, Kintore and Tabi: Plus Jakarta Sans, light and dark (following the shared theme), a sidebar on computers and a bottom bar on phones (Home, Anime, My library, Updates, More), and the apps menu at the top.
+  - Rebuilt so far: **Home** (search, Continue reading, Up next, Your day from Yotei, Recently read, Reading and Plan to read shelves, Airing in the next 24 hours), **Settings** (grouped like the other apps, with Appearance and Update) and **More**.
+  - The add-on pages (Anime, YouTube, Friends, My library, Updates, Stats, Games, Films & TV, This week, Wrapped) run inside the new screens unchanged, styled to match; their own big heading moves up into the header.
+  - Not rebuilt yet, so they open the old screens: a series' page, the reader, Discover and search, My books, Sources, Offline, and most settings.
+  - **New look** in the old sidebar (and under More) opens it; Settings › Old look goes back. The font is kept with Sekai (`fonts/jakarta`, SIL Open Font License) because Sekai doesn't load outside fonts.
 - **Apps menu:** the sidebar's Hub link is now **Apps**, the same menu as in Yotei, Kintore and Tabi (under More on a phone). Your copy lists every app; a friend's lists the apps it's linked to with `sekai-friend link`. Sekai keeps its own dark look for now, so the shared light/dark switch in the other apps doesn't change it yet.
 
 ## 2026-12-20

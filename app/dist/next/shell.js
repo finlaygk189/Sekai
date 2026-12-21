@@ -1,0 +1,362 @@
+// Sekai's new screens. The shell (sidebar, bottom bar, router) and the pages rebuilt so far: Home, Settings
+// and More. The add-on pages from the old Sekai (Anime, YouTube, Stats…) run inside it unchanged, through
+// window.omViews, the same small interface the old Sekai gives them. Pages not rebuilt yet (a series,
+// the reader, search, sources) open in the old Sekai for now.
+(() => {
+  // ---------- Helpers ----------
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  function h(tag, attrs = {}, ...kids) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v == null || v === false) continue;
+      if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+      else if (k === 'html') el.innerHTML = v;
+      else el.setAttribute(k, v === true ? '' : v);
+    }
+    for (const k of kids.flat(Infinity)) if (k != null && k !== false) el.append(k.nodeType ? k : String(k));
+    return el;
+  }
+  async function api(path, options = {}) {
+    const res = await fetch(path, { ...options, credentials: 'same-origin',
+      headers: { 'X-OmniReader': '1', ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...options.headers },
+      body: options.body && typeof options.body !== 'string' ? JSON.stringify(options.body) : options.body });
+    if (res.status === 401) { location.href = '/sekai-login'; throw new Error('Sign in first.'); }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw Object.assign(new Error(data.error?.message || `Request failed (${res.status})`), { status: res.status });
+    return data;
+  }
+  let toastTimer;
+  function toast(msg) {
+    const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2800);
+  }
+  const today = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const ago = (iso) => {
+    const m = Math.round((Date.now() - Date.parse(iso)) / 60000);
+    return m < 60 ? `${Math.max(1, m)} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : m < 2880 ? 'yesterday' : `${Math.round(m / 1440)} days ago`;
+  };
+
+  // ---------- Pages and icons ----------
+  const svg = (p) => `<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
+  const ICON = {
+    home: '<path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>',
+    discover: '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>',
+    anime: '<rect width="20" height="14" x="2" y="3" rx="2"/><path d="M7 21h10"/><path d="m10 8 5 2-5 2z"/>',
+    youtube: '<path d="M2.5 17a24 24 0 0 1 0-10 2 2 0 0 1 1.4-1.4 49.6 49.6 0 0 1 16.2 0A2 2 0 0 1 21.5 7a24 24 0 0 1 0 10 2 2 0 0 1-1.4 1.4 49.6 49.6 0 0 1-16.2 0A2 2 0 0 1 2.5 17"/><path d="m10 15 5-3-5-3z"/>',
+    friends: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6.5 6.5 0 0 1 3.5 6"/>',
+    collection: '<path d="m16 6 4 14"/><path d="M12 6v14"/><path d="M8 8v12"/><path d="M4 4v16"/>',
+    updates: '<path d="M10.3 21a2 2 0 0 0 3.4 0"/><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/>',
+    stats: '<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9M13 17V5M8 17v-3"/>',
+    games: '<rect width="20" height="12" x="2" y="6" rx="2"/><path d="M6 12h4M8 10v4M15 13h.01M18 11h.01"/>',
+    films: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v18M17 3v18M3 7.5h4M3 12h18M3 16.5h4M17 7.5h4M17 16.5h4"/>',
+    calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+    wrapped: '<path d="M20 12v9H4v-9"/><path d="M2 7h20v5H2z"/><path d="M12 21V7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7zM12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/>',
+    books: '<path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/>',
+    sources: '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>',
+    downloads: '<path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/>',
+    settings: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
+    more: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+    apps: '<rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/>',
+    old: '<path d="M7 17 17 7"/><path d="M7 7h10v10"/>',
+  };
+  // old: still the old Sekai's page (opens there).
+  const PAGES = [
+    { id: 'home', label: 'Home', href: '#/home' },
+    { id: 'discover', label: 'Discover', href: '/discover', old: true },
+    { id: 'anime', label: 'Anime', href: '#/anime' },
+    { id: 'youtube', label: 'YouTube', href: '#/youtube' },
+    { id: 'friends', label: 'Friends', href: '#/friends' },
+    { id: 'collection', label: 'My library', href: '#/collection' },
+    { id: 'updates', label: 'Updates', href: '#/updates' },
+    { id: 'stats', label: 'Stats', href: '#/stats' },
+    { id: 'games', label: 'Games', href: '#/games' },
+    { sep: true },
+    { id: 'books', label: 'My books', href: '/library', old: true },
+    { id: 'sources', label: 'Sources', href: '/sources', old: true },
+    { id: 'downloads', label: 'Offline', href: '/downloads', old: true },
+    { id: 'settings', label: 'Settings', href: '#/settings' },
+  ];
+  const TABBAR = ['home', 'anime', 'collection', 'updates', 'more'];
+  const MORE_EXTRA = [{ id: 'films', label: 'Films & TV', href: '#/films' }, { id: 'calendar', label: 'This week', href: '#/calendar' }, { id: 'wrapped', label: `${new Date().getFullYear()} Wrapped`, href: '#/wrapped' }];
+
+  // ---------- The interface add-ons use (same as the old Sekai's) ----------
+  const views = [], homeHooks = [], badges = {};
+  let mounted = null, homeDash = null;
+  const runHomeHooks = () => { if (homeDash && homeDash.isConnected) for (const hook of homeHooks) try { hook(homeDash); } catch (e) { console.error(e); } };
+  window.omViews = {
+    register(view) { views.push(view); if (started) route(); },
+    onHome(hook) { homeHooks.push(hook); runHomeHooks(); },
+    onPage() { /* hooks for the old Sekai's own pages: not used here */ },
+    badge(id, count) { badges[id] = count; drawBadges(); },
+    go, api, esc, today,
+  };
+
+  // Where an address from an add-on or link goes: our pages stay here, the old Sekai's open there.
+  function go(path) {
+    if (!path) return;
+    if (/^https?:/.test(path)) { location.href = path; return; }
+    if (path === '/' || path === '/#' || path === '#') { location.hash = '#/home'; return; }
+    if (path === '/#manga') { location.hash = '#/home?mode=manga'; return; }
+    if (path.startsWith('/#/')) { location.hash = path.slice(1); return; }
+    if (path.startsWith('#/')) { location.hash = path; return; }
+    location.href = path;  // the old Sekai's pages: /title/…, /read/…, /discover, /settings…
+  }
+
+  // ---------- Router ----------
+  let started = false;
+  const parse = () => {
+    const raw = (location.hash || '#/home').slice(1), q = raw.indexOf('?');
+    return { path: q < 0 ? raw : raw.slice(0, q), params: new URLSearchParams(q < 0 ? '' : raw.slice(q + 1)) };
+  };
+  function route() {
+    const { path, params } = parse();
+    const main = $('#main');
+    const view = views.find((v) => path === v.prefix || path.startsWith(v.prefix + '/'));
+    const id = view ? view.id : (path.replace(/^\//, '').split('/')[0] || 'home');
+    const key = path + '?' + params;
+    if (mounted && mounted.key === key) return;
+    if (mounted?.view?.unmount) try { mounted.view.unmount(); } catch { /* */ }
+    for (const el of $('#main').children) el._unfold?.();
+    mounted = { key, view };
+    homeDash = null;
+    main.replaceChildren();
+    window.scrollTo(0, 0);
+    let title = 'Home';
+    if (view) {
+      title = view.title;
+      const host = h('section', { class: 'page-enter' });
+      main.append(host);
+      try { view.mount(host, path.slice(view.prefix.length).replace(/^\//, ''), params); }
+      catch (e) { host.textContent = 'This page failed to load: ' + e.message; console.error(e); }
+      foldHeading(host);
+    } else if (id === 'settings') { title = 'Settings'; renderSettings(main, params); }
+    else if (id === 'more') { title = 'More'; renderMore(main); }
+    else { renderHome(main, params); }
+    $('#title').textContent = title;
+    document.title = title === 'Home' ? 'Sekai' : `${title} · Sekai`;
+    markNav(view ? view.id : id);
+  }
+
+  // Add-on pages start with their own eyebrow and big heading (made for the old Sekai, which had no header).
+  // Here the header already says where you are, so the page's heading goes up into it.
+  function foldHeading(host) {
+    const fold = () => {
+      const h1 = host.querySelector('h1:not(.folded-heading)');
+      if (!h1 || h1.getBoundingClientRect().top - host.getBoundingClientRect().top > 260) return;  // not the page's own heading
+      h1.classList.add('folded-heading');
+      const eb = h1.previousElementSibling;
+      if (eb && eb.classList.contains('eyebrow')) eb.classList.add('folded-heading');
+    };
+    fold();
+    // Pages that draw themselves again (after loading, or on every change) get folded again.
+    const obs = new MutationObserver(fold);
+    obs.observe(host, { childList: true, subtree: true });
+    host._unfold = () => obs.disconnect();
+  }
+
+  // ---------- Navigation ----------
+  function navLink(p, cls) {
+    const a = h('a', { href: p.href, class: [cls, p.old ? 'old' : null].filter(Boolean).join(' ') || null, 'data-id': p.id, title: p.old ? `${p.label} (opens the old Sekai for now)` : null, html: svg(ICON[p.id] || ICON.more) },
+      h('span', {}, p.label), h('b', { class: 'badge', hidden: true }));
+    return a;
+  }
+  function drawNav() {
+    const side = $('#side-nav');
+    side.replaceChildren(...PAGES.map((p) => (p.sep ? h('div', { class: 'side-sep' }) : navLink(p))));
+    const bar = $('#tabbar');
+    bar.replaceChildren(...TABBAR.map((id) => (id === 'more' ? navLink({ id: 'more', label: 'More', href: '#/more' }) : navLink(PAGES.find((p) => p.id === id)))));
+    const spot = $('#apps-spot');
+    if (window.Suite) spot.replaceChildren(window.Suite.appsButton(appsOpts));
+    drawBadges();
+  }
+  function markNav(id) {
+    const inMore = !TABBAR.includes(id) && id !== 'home';
+    for (const a of document.querySelectorAll('#side-nav [data-id], #tabbar [data-id]')) {
+      const on = a.dataset.id === id || (a.closest('#tabbar') && a.dataset.id === 'more' && inMore);
+      if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    }
+  }
+  function drawBadges() {
+    let more = 0;
+    for (const a of document.querySelectorAll('#side-nav [data-id], #tabbar [data-id]')) {
+      const b = a.querySelector('.badge'); if (!b) continue;
+      const n = a.dataset.id === 'more' ? null : badges[a.dataset.id] || 0;
+      if (n == null) continue;
+      b.hidden = !n; b.textContent = n > 99 ? '99+' : String(n);
+      if (a.closest('#tabbar') == null && !TABBAR.includes(a.dataset.id)) more += n;
+    }
+    const mb = $('#tabbar [data-id="more"] .badge');
+    if (mb) { mb.hidden = !more; mb.textContent = more > 99 ? '99+' : String(more); }
+  }
+  // Your own copy (Tailscale name, no port) gets every app; a friend's gets the apps it's linked to.
+  let LINKED = [];
+  const owner = () => location.hostname.endsWith('.ts.net') && !location.port;
+  const appsOpts = () => ({ current: 'sekai', owner: owner(), also: LINKED });
+
+  // Links inside pages: addresses like /#/anime/21 stay in the new screens.
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest('a[href]');
+    if (!a || e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || e.button || a.target === '_blank') return;
+    const href = a.getAttribute('href');
+    if (href.startsWith('/#') || href === '/') { e.preventDefault(); go(href); }
+  });
+
+  // ---------- Home ----------
+  const coverOf = (t) => (t?.coverUrl ? h('img', { src: t.coverUrl, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', onerror: (e) => e.target.replaceWith(h('span', { class: 'ph' }, t.title || '')) }) : h('span', { class: 'ph' }, t?.title || ''));
+  const readUrl = (p) => `/read/${encodeURIComponent(p.titleId)}/${encodeURIComponent(p.chapterId)}`;
+  const titleUrl = (id) => `/title/${encodeURIComponent(id)}`;
+  const chapterName = (p) => p.chapterTitle || (p.chapterNumber != null ? `Chapter ${p.chapterNumber}` : 'Next chapter');
+  const pctOf = (p, t) => (t?.chapterCount && p.chapterNumber ? Math.min(100, Math.round((100 * p.chapterNumber) / t.chapterCount)) : null);
+
+  async function renderHome(main, params) {
+    const manga = params.get('mode') === 'manga';
+    const q = h('input', { type: 'search', placeholder: 'Search manga, novels and anime', 'aria-label': 'Search', enterkeyhint: 'search' });
+    const form = h('form', { class: 'search home-search-container', role: 'search', html: svg('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>'),
+      onsubmit: (e) => { e.preventDefault(); if (q.value.trim()) location.href = `/discover?q=${encodeURIComponent(q.value.trim())}`; } }, q);
+    const mode = h('nav', { class: 'mode', 'aria-label': 'Show' },
+      h('a', { href: '#/home', 'aria-current': manga ? null : 'page' }, 'Everything'),
+      h('a', { href: '#/home?mode=manga', 'aria-current': manga ? 'page' : null }, 'Manga & novels'),
+      h('a', { href: '#/anime' }, 'Anime'));
+    const dash = h('div', { class: 'dashboard page-enter' }, form, mode);
+    main.append(dash);
+    homeDash = dash;
+    if (!manga) runHomeHooks();
+
+    let history = [], library = [];
+    try { [{ history }, { entries: library }] = await Promise.all([api('/api/history'), api('/api/library')]); }
+    catch (e) { dash.append(h('p', { class: 'empty' }, e.message)); return; }
+    if (!dash.isConnected) return;
+    const seen = new Set(), recent = [];
+    for (const p of history) if (p.title && !seen.has(p.titleId)) { seen.add(p.titleId); recent.push(p); }
+    const first = recent.find((p) => !p.completed) || recent[0];
+    if (first) {
+      const pct = pctOf(first, first.title);
+      const hero = h('a', { class: 'om-hero', href: readUrl(first) },
+        h('span', { class: 'cover' }, coverOf(first.title)),
+        h('div', {}, h('small', {}, 'CONTINUE READING'), h('h2', {}, first.title.title),
+          h('p', {}, `${chapterName(first)} · ${ago(first.updatedAt)}`),
+          pct != null ? h('div', { class: 'bar' }, h('i', { style: `width:${pct}%` })) : null,
+          h('span', { class: 'go' }, '▶ Resume')));
+      mode.after(hero);
+    }
+    const rest = recent.filter((p) => p !== first).slice(0, 14);
+    if (rest.length) dash.append(shelf('KEEP READING', 'Recently read', null, rest.map((p) => tile(readUrl(p), p.title, chapterName(p), pctOf(p, p.title)))));
+    const reading = library.filter((e) => e.status === 'reading' && !seen.has(e.title.id));
+    const planned = library.filter((e) => e.status === 'planned');
+    if (reading.length) dash.append(shelf('YOUR LIBRARY', 'Reading', '/#/collection', reading.slice(0, 20).map((e) => tile(titleUrl(e.title.id), e.title, e.title.format))));
+    if (planned.length) dash.append(shelf('YOUR LIBRARY', 'Plan to read', '/#/collection', planned.slice(0, 20).map((e) => tile(titleUrl(e.title.id), e.title, e.title.format))));
+    if (!recent.length && !library.length) dash.append(h('div', { class: 'card empty' }, 'Nothing here yet. Search above or open Discover to find something to read.'));
+    if (!manga) airing(dash);
+    runHomeHooks();
+  }
+  function tile(href, t, line, pct) {
+    return h('a', { class: 'tile', href }, h('span', { class: 'cover' }, coverOf(t)), h('b', {}, t?.title || ''),
+      line ? h('small', {}, line) : null, pct != null ? h('span', { class: 'bar' }, h('i', { style: `width:${pct}%` })) : null);
+  }
+  function shelf(eyebrow, title, more, tiles) {
+    return h('section', { class: 'block' },
+      h('div', { class: 'section-heading' }, h('div', {}, h('span', { class: 'eyebrow' }, eyebrow), h('h2', {}, title)), more ? h('a', { class: 'text-link', href: more }, 'See all') : null),
+      h('div', { class: 'shelf' }, tiles));
+  }
+  async function airing(dash) {
+    const now = Math.floor(Date.now() / 1000);
+    let cal;
+    try { cal = await api(`/api/anime/calendar?from=${now - 3600}&to=${now + 86400}`); } catch { return; }
+    const items = (cal.items || []).filter((i) => i.kind === 'anime');
+    if (!items.length || !dash.isConnected) return;
+    dash.append(shelf('ANIME', 'Airing in the next 24 hours', '/#/calendar', items.slice(0, 12).map((i) =>
+      tile(`/#/anime/${i.mediaId}`, { title: i.title, coverUrl: i.coverUrl }, `Ep ${i.episode} · ${new Date(i.at).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`))));
+  }
+
+  // ---------- More (phones): every page that isn't in the bottom bar ----------
+  function renderMore(main) {
+    const rows = [...PAGES.filter((p) => !p.sep && !TABBAR.includes(p.id) && p.id !== 'home'), ...MORE_EXTRA];
+    const list = h('div', { class: 'suite-list' }, rows.map((p) => h('a', { class: 'suite-row', href: p.href, 'data-id': p.id },
+      h('span', { class: 'suite-i', html: svg(ICON[p.id] || ICON.more) }),
+      h('span', { class: 'suite-row-txt' }, h('b', {}, p.label), p.old ? h('span', {}, 'Opens the old Sekai for now') : null),
+      badges[p.id] ? h('b', { class: 'badge', style: 'position:static' }, String(badges[p.id])) : null)));
+    const apps = h('button', { class: 'suite-row', type: 'button' }, h('span', { class: 'suite-i', html: svg(ICON.apps) }), h('span', { class: 'suite-row-txt' }, h('b', {}, 'Your apps'), h('span', {}, 'Yotei, Kintore, Tabi and the hub')));
+    apps.addEventListener('click', () => window.Suite?.openApps(appsOpts(), apps));
+    main.append(h('div', { class: 'settings-page suite-settings page-enter' }, list, owner() || LINKED.length ? h('div', { class: 'suite-list' }, apps) : null));
+  }
+
+  // ---------- Settings ----------
+  function renderSettings(main, params) {
+    const box = h('div', { class: 'settings-page page-enter' });
+    main.append(box);
+    const old = (id, title, icon, summary, words) => ({ id, title, icon, summary, body: () => [h('p', { class: 'hint' }, words),
+      h('a', { class: 'primary', href: '/settings' }, 'Open in the old Sekai')] });
+    const menu = window.Suite.settings([
+      'Reading',
+      old('sources', 'Sources and extensions', 'link', 'Where manga and novels come from', 'Sources, extensions and their settings are still on the old settings page while this one is being rebuilt.'),
+      old('reader', 'Reader', 'template', 'Reading mode, fonts, Japanese tools', 'Reader settings, fonts and the Japanese reading tools are still on the old settings page while this one is being rebuilt.'),
+      'Connections',
+      old('accounts', 'AniList, Discord and more', 'people', 'Accounts linked to Sekai', 'AniList, Discord, Steam, Spotify and Trakt connections are still on the old settings page while this one is being rebuilt.'),
+      old('backups', 'Backups', 'data', 'Back up and restore your library', 'Backups and restoring are still on the old settings page while this one is being rebuilt.'),
+      'App',
+      window.Suite.appearance(),
+      updateSection(),
+      { id: 'look', title: 'Old look', icon: 'swap', summary: 'Go back to the old Sekai screens', body: () => [
+        h('p', { class: 'hint' }, 'Sekai\'s screens are being rebuilt one by one. Until they\'re all done, the old screens are still there, and pages not rebuilt yet open in them. Your library, progress and connections are the same in both.'),
+        h('a', { class: 'primary', href: '/' }, 'Open the old look')] },
+    ], {
+      start: params.get('page'),
+      onPage: (id) => { $('#title').textContent = id ? ({ appearance: 'Appearance', update: 'Update', look: 'Old look' }[id] || 'Settings') : 'Settings'; },
+      footer: [h('form', { method: 'post', action: '/sekai-logout' }, h('button', { class: 'secondary suite-logout', type: 'submit', style: 'width:100%' }, 'Log out')),
+        versionLine()],
+    });
+    box.append(menu);
+  }
+  function versionLine() {
+    const p = h('p', { class: 'hint suite-version' }, 'Sekai, based on OmniReader 3.0.8 by TheProPizza.');
+    api('/api/sekai/version').then((v) => { if (v.current) p.textContent = `Version ${v.current} · ${v.date ? v.date.slice(0, 10) : ''}. Sekai is based on OmniReader 3.0.8 by TheProPizza.`; }).catch(() => {});
+    return p;
+  }
+  // Sekai's own update (it updates itself and friends' copies). The other apps' "Update now" also updates Sekai.
+  function updateSection() {
+    return {
+      id: 'update', title: 'Update', icon: 'update', summary: 'Get the latest version of Sekai',
+      body: () => {
+        const status = h('p', { class: 'hint' }, 'Updates Sekai (and friends\' copies on this server). Update now in Yotei, Kintore, Tabi or the hub updates everything, Sekai included. It also happens by itself every night at 04:00.');
+        const log = h('pre', { class: 'suite-log', hidden: true });
+        const btn = h('button', { class: 'primary', type: 'button' }, 'Update now');
+        btn.addEventListener('click', async () => {
+          btn.disabled = true; btn.textContent = 'Checking…';
+          try {
+            const r = await api('/api/sekai/update', { method: 'POST' });
+            if (r.changes?.length) { log.hidden = false; log.textContent = r.changes.join('\n'); }
+            if (!r.restarting) { status.textContent = 'Sekai is up to date.'; btn.disabled = false; btn.textContent = 'Update now'; return; }
+            btn.textContent = 'Restarting…'; status.textContent = `Updated to ${r.latest}. Sekai is restarting; this page reloads when it's back.`;
+            const started = Date.now();
+            const poll = async () => {
+              try { const res = await fetch('/api/health', { cache: 'no-store' }); if (res.ok && Date.now() - started > 3000) { location.reload(); return; } } catch { /* restarting */ }
+              if (Date.now() - started < 3 * 60000) setTimeout(poll, 2000); else status.textContent = 'It\'s taking a while. Reload in a minute.';
+            };
+            setTimeout(poll, 2500);
+          } catch (e) {
+            status.textContent = e.status === 403 ? 'Only the server\'s owner can update Sekai.' : e.message;
+            btn.disabled = false; btn.textContent = 'Update now';
+          }
+        });
+        return [status, btn, log];
+      },
+    };
+  }
+
+  // ---------- Start ----------
+  window.Shell = {
+    start() {
+      started = true;
+      drawNav();
+      addEventListener('hashchange', route);
+      addEventListener('scroll', () => $('#top').classList.toggle('scrolled', scrollY > 4), { passive: true });
+      route();
+      api('/api/links').then((list) => {
+        LINKED = (Array.isArray(list) ? list : []).map((l) => String(l.label || '').toLowerCase()).filter(Boolean);
+        drawNav(); markNav(mounted?.view?.id || parse().path.replace(/^\//, '').split('/')[0] || 'home');
+      }).catch(() => {});
+    },
+    toast, api, go,
+  };
+})();

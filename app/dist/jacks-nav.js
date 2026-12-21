@@ -35,6 +35,7 @@ window.omCopy = async (text) => {
     more: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
     tabi: '<path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/>',
     kintore: '<path d="M14.4 14.4 9.6 9.6"/><path d="M18.657 21.485a2 2 0 1 1-2.829-2.828l-1.767 1.768a2 2 0 1 1-2.829-2.829l6.364-6.364a2 2 0 1 1 2.829 2.829l-1.768 1.767a2 2 0 1 1 2.828 2.829z"/><path d="m21.5 21.5-1.4-1.4"/><path d="M3.9 3.9 2.5 2.5"/><path d="M6.404 12.768a2 2 0 1 1-2.829-2.829l1.768-1.767a2 2 0 1 1-2.828-2.829l2.828-2.828a2 2 0 1 1 2.829 2.828l1.767-1.768a2 2 0 1 1 2.829 2.829z"/>',
+    spark: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
     hub: '<rect width="7" height="7" x="3" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="3" rx="1.5"/><rect width="7" height="7" x="3" y="14" rx="1.5"/><rect width="7" height="7" x="14" y="14" rx="1.5"/>',
   };
   // My own copy: reached at its Tailscale name with no port. It gets every app in the Apps menu;
@@ -151,6 +152,13 @@ window.omCopy = async (text) => {
         const before = nav.querySelector(`.nav-item[href="${tab.after}"]`);
         if (before) before.after(a); else nav.appendChild(a);
       }
+      // The new screens being built (Sekai's rebuild), to try out while the old ones still work.
+      if (nav.classList.contains('main-nav') && !nav.querySelector('[data-om-next]')) {
+        const a = document.createElement('a');
+        a.className = 'nav-item'; a.href = '/next/'; a.title = 'Try the new look'; a.dataset.omNext = '1';
+        a.innerHTML = `${icon('spark')}<span>New look</span>`;
+        nav.appendChild(a);
+      }
       // Apps: the same menu as in Yotei, Kintore and Tabi, for hopping to your other apps.
       if (showApps() && window.Suite && nav.classList.contains('main-nav') && !nav.querySelector('[data-om-apps]')) {
         const a = document.createElement('button');
@@ -180,6 +188,7 @@ window.omCopy = async (text) => {
   const LINKS = [];
   const showApps = () => !!HUB || LINKS.length > 0;
   const appsOpts = () => ({ current: 'sekai', owner: !!HUB, also: LINKS.map((l) => l.id) });
+  PHONE_MORE.push(['spark', 'New look', '/next/']);
   const addAppsToMore = () => { if (showApps() && !PHONE_MORE.some(([id]) => id === 'hub')) PHONE_MORE.push(['hub', 'Apps', '#om-apps']); };
   addAppsToMore();
   fetch('/api/links', { credentials: 'same-origin' }).then(r => r.ok ? r.json() : []).then(list => {

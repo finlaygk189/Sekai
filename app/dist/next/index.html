@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#F6F5F2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)">
+<script>try { var m = document.cookie.match(/(?:^|; )suite_theme=(light|dark)/); if (m) document.documentElement.dataset.theme = m[1]; } catch (e) {}</script>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Sekai">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg">
+<link rel="apple-touch-icon" href="/icons/icon-192.png">
+<link rel="preload" href="/fonts/jakarta/400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/suite.css?v=2">
+<link rel="stylesheet" href="/next/shell.css?v=1">
+<title>Sekai</title>
+</head>
+<body>
+<aside class="side" aria-label="Sekai">
+  <a class="side-brand" href="#/home"><span class="logo" aria-hidden="true">世</span><span>Sekai</span></a>
+  <nav class="side-nav" id="side-nav" aria-label="Pages"></nav>
+  <div class="side-foot" id="side-foot"></div>
+</aside>
+
+<div class="page">
+  <header class="top" id="top">
+    <div>
+      <div class="brand">世界 Sekai</div>
+      <h1 id="title">Home</h1>
+    </div>
+    <div class="top-actions">
+      <span id="apps-spot"></span>
+      <a class="icon-btn" href="#/settings" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></a>
+    </div>
+  </header>
+  <main id="main" tabindex="-1"></main>
+</div>
+
+<nav class="tabbar" id="tabbar" aria-label="Sections"></nav>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script src="/suite.js?v=2"></script>
+<script src="/next/shell.js?v=1"></script>
+<!-- Add-on pages from the old Sekai: they register with window.omViews, which the shell provides. -->
+<script src="/anime.js?v=21"></script>
+<script src="/youtube-tab.js?v=6"></script>
+<script src="/friends.js?v=5"></script>
+<script src="/library-all.js?v=2"></script>
+<script src="/updates.js?v=4"></script>
+<script src="/stats.js?v=17"></script>
+<script src="/games.js?v=4"></script>
+<script src="/films.js?v=1"></script>
+<script src="/calendar.js?v=3"></script>
+<script src="/wrapped.js?v=1"></script>
+<script src="/upnext.js?v=2"></script>
+<script src="/jacks-yotei.js?v=1"></script>
+<script>Shell.start();</script>
+</body>
+</html>
