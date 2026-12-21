@@ -102,7 +102,7 @@
     { id: 'settings', label: 'Settings', href: '#/settings' },
   ];
   const TABBAR = ['home', 'anime', 'collection', 'updates', 'more'];
-  const MORE_EXTRA = [{ id: 'films', label: 'Films & TV', href: '#/films' }, { id: 'calendar', label: 'This week', href: '#/calendar' }, { id: 'wrapped', label: `${new Date().getFullYear()} Wrapped`, href: '#/wrapped' }];
+  const MORE_EXTRA = [{ id: 'readlists', label: 'Reading lists', href: '#/readlists' }, { id: 'films', label: 'Films & TV', href: '#/films' }, { id: 'calendar', label: 'This week', href: '#/calendar' }, { id: 'wrapped', label: `${new Date().getFullYear()} Wrapped`, href: '#/wrapped' }];
 
   // ---------- The interface add-ons use (same as the old Sekai's) ----------
   const views = [], homeHooks = [], pageHooks = [], badges = {};

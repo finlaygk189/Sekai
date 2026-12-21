@@ -104,7 +104,7 @@ export function yoteiToday(dataDir: string, ownerId: () => string | undefined) {
 // Sekai: what's waiting today, for Yotei's Today page (and the hub). Same key as the summary above.
 //   waiting: new chapters you haven't read, per series;  airing: episodes of shows you're watching that air today;
 //   lastRead: the series you read most recently, to carry on;  readMinutes: reading so far today.
-export function yoteiDay(db: DB, dataDir: string, userId: () => string | undefined) {
+export function yoteiDay(db: DB, dataDir: string, userId: () => string | undefined, extra: (uid: string) => Record<string, unknown> = () => ({})) {
   const tokenFile = join(dataDir, 'yotei-token');
   let airing: { at: number; day: string; items: { title: string; episode: number; at: number; url: string }[] } | null = null;
 
@@ -173,6 +173,7 @@ export function yoteiDay(db: DB, dataDir: string, userId: () => string | undefin
       lastRead: last ? { titleId: String(last.title_id), title: names.get(String(last.title_id)) || 'Unknown title' } : null,
       readMinutes: Math.round(readSeconds / 60),
       airing: await airingToday(uid, start - 1, start + 86400, q.day),
+      ...extra(uid),
     });
   };
 }
