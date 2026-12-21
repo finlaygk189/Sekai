@@ -81,13 +81,13 @@
   const MORE_EXTRA = [{ id: 'films', label: 'Films & TV', href: '#/films' }, { id: 'calendar', label: 'This week', href: '#/calendar' }, { id: 'wrapped', label: `${new Date().getFullYear()} Wrapped`, href: '#/wrapped' }];
 
   // ---------- The interface add-ons use (same as the old Sekai's) ----------
-  const views = [], homeHooks = [], badges = {};
+  const views = [], homeHooks = [], pageHooks = [], badges = {};
   let mounted = null, homeDash = null;
   const runHomeHooks = () => { if (homeDash && homeDash.isConnected) for (const hook of homeHooks) try { hook(homeDash); } catch (e) { console.error(e); } };
   window.omViews = {
     register(view) { views.push(view); if (started) route(); },
     onHome(hook) { homeHooks.push(hook); runHomeHooks(); },
-    onPage() { /* hooks for the old Sekai's own pages: not used here */ },
+    onPage(test, run) { pageHooks.push({ test, run }); },  // Settings runs the ones for /settings (see addonSections)
     badge(id, count) { badges[id] = count; drawBadges(); },
     go, api, esc, today,
   };
@@ -653,28 +653,169 @@
   function renderSettings(main, params) {
     const box = h('div', { class: 'settings-page page-enter' });
     main.append(box);
-    const old = (id, title, icon, summary, words) => ({ id, title, icon, summary, body: () => [h('p', { class: 'hint' }, words),
-      h('a', { class: 'primary', href: '/settings' }, 'Open in the old Sekai')] });
+    const addons = addonSections(box);
+    const card = (cls, fallback) => () => addons.get(cls) || h('p', { class: 'hint' }, fallback);
+    const NAMES = { reader: 'Reader', ja: 'Japanese & Anki', anilist: 'AniList', discord: 'Discord', accounts: 'Steam and Trakt', relay: 'Blocked sources', backups: 'Backups', server: 'This server', appearance: 'Appearance', update: 'Update', look: 'Old look' };
     const menu = window.Suite.settings([
       'Reading',
-      old('sources', 'Sources and extensions', 'link', 'Where manga and novels come from', 'Sources, extensions and their settings are still on the old settings page while this one is being rebuilt.'),
-      old('reader', 'Reader', 'template', 'Reading mode, fonts, Japanese tools', 'Reader settings, fonts and the Japanese reading tools are still on the old settings page while this one is being rebuilt.'),
+      { id: 'reader', title: 'Reader', icon: 'template', summary: 'Page layout, direction, fonts and spacing', body: readerPage },
+      { id: 'ja', title: 'Japanese & Anki', icon: 'school', summary: 'Dictionary, text in manga, translations', body: card('om-ja', 'The Japanese tools aren\'t on this copy of Sekai.') },
+      { id: 'sources', title: 'Sources', icon: 'link', summary: 'Where manga and novels come from', body: () => { location.hash = '#/sources'; return []; } },
       'Connections',
-      old('accounts', 'AniList, Discord and more', 'people', 'Accounts linked to Sekai', 'AniList, Discord, Steam, Spotify and Trakt connections are still on the old settings page while this one is being rebuilt.'),
-      old('backups', 'Backups', 'data', 'Back up and restore your library', 'Backups and restoring are still on the old settings page while this one is being rebuilt.'),
+      { id: 'anilist', title: 'AniList', icon: 'people', summary: 'Your lists, progress and scores', body: anilistPage },
+      { id: 'discord', title: 'Discord', icon: 'chat', summary: 'Status on your profile and alerts', body: card('om-dc', 'Discord isn\'t set up on this copy of Sekai.') },
+      { id: 'accounts', title: 'Steam and Trakt', icon: 'gym', summary: 'Games, films and TV for Stats', body: accountsPage },
+      { id: 'relay', title: 'Blocked sources', icon: 'swap', summary: 'Reach picky sites through your PC', body: card('om-relay', 'This only applies to Sekai on a server.') },
+      'Data',
+      { id: 'backups', title: 'Backups', icon: 'data', summary: 'Automatic copies of your library', body: card('om-bk', 'Loading…') },
+      { id: 'server', title: 'This server', icon: 'update', summary: 'Friends, phone access and storage', body: card('om-srv', 'Loading…') },
       'App',
       window.Suite.appearance(),
       updateSection(),
       { id: 'look', title: 'Old look', icon: 'swap', summary: 'Go back to the old Sekai screens', body: () => [
-        h('p', { class: 'hint' }, 'Sekai\'s screens are being rebuilt one by one. Until they\'re all done, the old screens are still there, and pages not rebuilt yet open in them. Your library, progress and connections are the same in both.'),
+        h('p', { class: 'hint' }, 'The reader and offline downloads are still on the old screens while they\'re rebuilt, and the old look is still there in full. Your library, progress and connections are the same in both.'),
         h('a', { class: 'primary', href: '/' }, 'Open the old look')] },
     ], {
       start: params.get('page'),
-      onPage: (id) => { $('#title').textContent = id ? ({ appearance: 'Appearance', update: 'Update', look: 'Old look' }[id] || 'Settings') : 'Settings'; },
+      onPage: (id) => { $('#title').textContent = id ? NAMES[id] || 'Settings' : 'Settings'; },
       footer: [h('form', { method: 'post', action: '/sekai-logout' }, h('button', { class: 'secondary suite-logout', type: 'submit', style: 'width:100%' }, 'Log out')),
         versionLine()],
     });
-    box.append(menu);
+    box.prepend(menu);
+  }
+
+  // Add-on sections (Discord, Japanese & Anki, Backups…) are drawn by the add-ons themselves into the old
+  // Settings page. Here they draw into a hidden copy of it, and each one is shown on its own page.
+  function addonSections(box) {
+    const host = h('div', { class: 'old-settings-host', hidden: true },
+      h('section', { class: 'settings-card om-accent' }, h('h2', {}, 'Appearance')), h('section', { class: 'settings-card' }, h('h2', {}, 'Phone access')));
+    box.append(host);
+    const found = new Map();
+    const collect = () => {
+      for (const cls of ['om-dc', 'om-ja', 'om-relay', 'om-bk', 'om-srv']) {
+        const el = host.querySelector(`.${cls}`) || found.get(cls);
+        if (el && !found.has(cls)) { found.set(cls, el); el.classList.add('addon-card'); }
+      }
+    };
+    const run = () => { for (const hook of pageHooks) if (hook.test({ pathname: '/settings', search: '', hash: '' })) try { hook.run(host); } catch (e) { console.error(e); } };
+    run();
+    let n = 0;
+    const timer = setInterval(() => { collect(); if (++n % 3 === 0) run(); if (n > 20 || !box.isConnected) clearInterval(timer); }, 300);
+    return { get: (cls) => { collect(); return found.get(cls) || null; } };
+  }
+
+  // Reader options: the same ones the reader uses, saved on the server.
+  function readerPage() {
+    const wrap = h('div', { class: 'stack-12' }, h('p', { class: 'hint' }, 'Loading…'));
+    api('/api/preferences').then(({ preferences: p }) => {
+      const save = async (patch) => {
+        Object.assign(p, patch);
+        try { await api('/api/preferences', { method: 'PUT', body: p }); toast('Saved.'); } catch (e) { toast(e.message); }
+      };
+      const seg = (label, key, opts) => {
+        const g = h('div', { class: 'suite-seg', role: 'radiogroup', 'aria-label': label, style: `grid-template-columns:repeat(${opts.length},1fr)` });
+        const draw = () => g.replaceChildren(...opts.map(([v, l]) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(p[key] === v), onclick: () => { save({ [key]: v }); draw(); } }, l)));
+        draw();
+        return h('div', { class: 'pref' }, h('div', { class: 'suite-label' }, label), g);
+      };
+      const slider = (label, key, min, max, step, unit = '') => {
+        const out = h('b', {}, `${p[key]}${unit}`);
+        const r = h('input', { type: 'range', min, max, step, value: p[key], 'aria-label': label });
+        r.addEventListener('input', () => { out.textContent = `${r.value}${unit}`; });
+        r.addEventListener('change', () => save({ [key]: Number(r.value) }));
+        return h('div', { class: 'pref' }, h('div', { class: 'pref-row' }, h('span', { class: 'suite-label' }, label), out), r);
+      };
+      const toggle = (label, key, hint) => {
+        const sw = h('input', { type: 'checkbox', class: 'switch', checked: p[key] ? true : null, 'aria-label': label });
+        sw.addEventListener('change', () => save({ [key]: sw.checked }));
+        return h('div', { class: 'pref pref-row' }, h('span', {}, h('b', { style: 'font-size:14.5px' }, label), hint ? h('span', { class: 'hint', style: 'display:block' }, hint) : null), sw);
+      };
+      const font = h('select', { 'aria-label': 'Font' }, ['Arial', 'Georgia', 'Literata', 'Merriweather', 'Noto Serif', 'Noto Sans', 'Inter', 'Atkinson Hyperlegible', 'OpenDyslexic', 'system-ui']
+        .concat(p.fontFamily && !['Arial', 'Georgia', 'Literata', 'Merriweather', 'Noto Serif', 'Noto Sans', 'Inter', 'Atkinson Hyperlegible', 'OpenDyslexic', 'system-ui'].includes(p.fontFamily) ? [p.fontFamily] : [])
+        .map((f) => h('option', { value: f, selected: f === p.fontFamily ? true : null }, f === 'system-ui' ? 'Your device\'s font' : f)));
+      font.addEventListener('change', () => save({ fontFamily: font.value }));
+      wrap.replaceChildren(
+        h('p', { class: 'hint' }, 'These change the reader on every device. Changes save as you go.'),
+        seg('Reader colours', 'theme', [['anilist', 'Blue'], ['dark', 'Dark'], ['oled', 'Black'], ['light', 'Light'], ['sepia', 'Sepia']]),
+        seg('Buttons and menus', 'uiStyle', [['liquid-glass', 'Glass'], ['classic', 'Classic']]),
+        h('div', { class: 'section-title' }, 'Manga and comics'),
+        seg('Pages', 'comicMode', [['vertical', 'Scroll down'], ['single', 'One page'], ['double', 'Two pages']]),
+        seg('Page order', 'direction', [['rtl', 'Right to left'], ['ltr', 'Left to right']]),
+        seg('Fit', 'fit', [['width', 'Width'], ['height', 'Height'], ['original', 'Actual size']]),
+        slider('Zoom', 'zoom', 25, 400, 5, '%'), slider('Gap between pages', 'pageGap', 0, 60, 1, 'px'),
+        h('div', { class: 'section-title' }, 'Novels'),
+        h('div', { class: 'pref' }, h('div', { class: 'suite-label' }, 'Font'), font),
+        slider('Text size', 'fontSize', 12, 48, 1, 'px'), slider('Line spacing', 'lineHeight', 1, 3, 0.1), slider('Space between paragraphs', 'paragraphSpacing', 0, 5, 0.1),
+        slider('Text width', 'readingWidth', 320, 1600, 20, 'px'), slider('Side margins', 'margin', 0, 120, 2, 'px'),
+        seg('Text', 'textAlign', [['justify', 'Justified'], ['left', 'Left-aligned']]),
+        h('div', { class: 'section-title' }, 'Both'),
+        toggle('Go on to the next chapter by itself', 'autoNext', 'At the end of a chapter.'));
+    }).catch((e) => wrap.replaceChildren(h('p', { class: 'hint' }, e.message)));
+    return wrap;
+  }
+
+  // AniList: who you're connected as, syncing, and bringing your list in. Connecting the first time
+  // happens on the old Settings page, because AniList sends you back to its address.
+  function anilistPage() {
+    const wrap = h('div', { class: 'stack-12' }, h('p', { class: 'hint' }, 'Loading…'));
+    const draw = async () => {
+      let st;
+      try { st = await api('/api/anilist/status'); } catch (e) { wrap.replaceChildren(h('p', { class: 'hint' }, e.message)); return; }
+      if (!st.connected) {
+        wrap.replaceChildren(h('p', { class: 'hint' }, st.reconnect ? 'Your AniList login has run out. Connect again to keep your lists in step.' : 'Connect AniList to keep your manga list, chapters read and scores in step, and to see your anime list in Anime.'),
+          h('a', { class: 'primary', href: '/settings' }, st.reconnect ? 'Reconnect on the old Settings page' : 'Connect on the old Settings page'),
+          h('p', { class: 'hint' }, 'AniList sends you back to the old Settings page once you approve; after that everything here works.'));
+        return;
+      }
+      const v = st.viewer || {}, avatar = v.avatar?.large || v.avatar || '';
+      const sw = h('input', { type: 'checkbox', class: 'switch', checked: st.autoSync ? true : null, 'aria-label': 'Sync by itself' });
+      sw.addEventListener('change', async () => { try { await api('/api/anilist/settings', { method: 'PUT', body: { autoSync: sw.checked } }); toast('Saved.'); } catch (e) { sw.checked = !sw.checked; toast(e.message); } });
+      wrap.replaceChildren(
+        h('div', { class: 'card account' }, avatar ? h('img', { src: avatar, alt: '', referrerpolicy: 'no-referrer' }) : h('span', { class: 'suite-i', html: svg(ICON.friends) }),
+          h('span', {}, h('b', {}, v.name || 'Connected'), h('span', { class: 'hint', style: 'display:block' }, st.lastSync ? `Last synced ${ago(st.lastSync)}` : 'Connected'))),
+        st.lastError ? h('p', { class: 'hint', style: 'color:var(--danger)' }, st.lastError) : null,
+        h('div', { class: 'pref pref-row' }, h('span', {}, h('b', { style: 'font-size:14.5px' }, 'Sync by itself'), h('span', { class: 'hint', style: 'display:block' }, 'Sends chapters read, status and scores to AniList as you read.')), sw),
+        h('button', { class: 'secondary', type: 'button', onclick: async (e) => {
+          e.currentTarget.disabled = true;
+          try { const r = await api('/api/anilist/pull', { method: 'POST' }); toast(`Updated ${r.updated} series from AniList.`); } catch (err) { toast(err.message); }
+          e.currentTarget.disabled = false;
+        } }, 'Bring in statuses from AniList'),
+        h('p', { class: 'hint' }, `${(st.links || []).length} series in your library are matched to AniList.`),
+        h('button', { class: 'text-link', type: 'button', style: 'color:var(--danger);align-self:flex-start', onclick: async () => {
+          if (!confirm('Disconnect AniList? Nothing is deleted on AniList or here.')) return;
+          try { await api('/api/anilist/connection', { method: 'DELETE' }); toast('Disconnected.'); draw(); } catch (e) { toast(e.message); }
+        } }, 'Disconnect'));
+    };
+    draw();
+    return wrap;
+  }
+
+  // Steam (games on Stats and Games) and Trakt (films and TV on Stats and Films & TV).
+  function accountsPage() {
+    const wrap = h('div', { class: 'stack-12' }, h('p', { class: 'hint' }, 'Loading…'));
+    const draw = async () => {
+      const [steam, trakt] = await Promise.all([api('/api/games/status').catch(() => null), api('/api/trakt/status').catch(() => null)]);
+      const steamKey = h('input', { type: 'password', autocomplete: 'off', placeholder: steam?.hasKey ? 'Saved (leave empty to keep it)' : '32 letters and numbers', 'aria-label': 'Steam Web API key' });
+      const steamProfile = h('input', { type: 'text', value: steam?.steamId || '', placeholder: 'Profile link, custom name or Steam ID', autocapitalize: 'none', 'aria-label': 'Steam profile' });
+      const traktUser = h('input', { type: 'text', value: trakt?.username || '', placeholder: 'Your Trakt username', autocapitalize: 'none', 'aria-label': 'Trakt username' });
+      const traktId = h('input', { type: 'password', autocomplete: 'off', placeholder: trakt?.configured ? 'Saved (paste again to change)' : '64 letters and numbers', 'aria-label': 'Trakt Client ID' });
+      const saveBtn = (label, fn) => h('button', { class: 'primary', type: 'button', onclick: async (e) => { const b = e.currentTarget; b.disabled = true; try { await fn(); toast('Saved.'); draw(); } catch (err) { toast(err.message); b.disabled = false; } } }, label);
+      const forget = (what, path) => h('button', { class: 'text-link', type: 'button', style: 'color:var(--danger);align-self:flex-start', onclick: async () => {
+        if (!confirm(`Forget your ${what} details?`)) return; try { await api(path, { method: 'DELETE' }); toast('Forgotten.'); draw(); } catch (e) { toast(e.message); } } }, `Forget ${what}`);
+      wrap.replaceChildren(
+        h('div', { class: 'section-title' }, steam?.configured ? 'Steam · connected' : 'Steam'),
+        h('p', { class: 'hint' }, 'For Games and game time on Stats. Your profile\'s game details need to be public. Get a key at steamcommunity.com/dev/apikey.'),
+        h('div', { class: 'pref' }, h('div', { class: 'suite-label' }, 'Steam Web API key'), steamKey), h('div', { class: 'pref' }, h('div', { class: 'suite-label' }, 'Your Steam profile'), steamProfile),
+        saveBtn('Save Steam', () => api('/api/games/settings', { method: 'PUT', body: { ...(steamKey.value.trim() ? { apiKey: steamKey.value.trim() } : {}), profile: steamProfile.value.trim() } })),
+        steam?.configured ? forget('Steam', '/api/games/settings') : null,
+        h('div', { class: 'section-title', style: 'margin-top:10px' }, trakt?.configured ? 'Trakt · connected' : 'Trakt'),
+        h('p', { class: 'hint' }, 'For Films & TV and watch time on Stats. Make an app at trakt.tv/oauth/applications to get a Client ID.'),
+        h('div', { class: 'pref' }, h('div', { class: 'suite-label' }, 'Trakt username'), traktUser), h('div', { class: 'pref' }, h('div', { class: 'suite-label' }, 'Client ID'), traktId),
+        saveBtn('Save Trakt', () => api('/api/trakt/settings', { method: 'PUT', body: { username: traktUser.value.trim(), clientId: traktId.value.trim() } })),
+        trakt?.configured ? forget('Trakt', '/api/trakt/settings') : null);
+    };
+    draw();
+    return wrap;
   }
   function versionLine() {
     const p = h('p', { class: 'hint suite-version' }, 'Sekai, based on OmniReader 3.0.8 by TheProPizza.');

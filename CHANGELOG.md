@@ -3,6 +3,11 @@
 Changes in Sekai (formerly Jacks-Omnireader), newest first. The base is OmniReader 3.0.8 by TheProPizza.
 
 ## 2026-12-21
+- **New look, part 5: all of Settings.** Grouped into Reading, Connections, Data and App like the other apps:
+  - **Reader** (rebuilt): reader colours, button style, scroll or one/two pages, page order, fit, zoom and page gap for manga; font, text size, line and paragraph spacing, width, margins and alignment for novels; go on to the next chapter by itself. Saved on the server, so the reader picks them up on every device.
+  - **AniList** (rebuilt): who you're connected as, last sync, sync by itself, bring statuses in from AniList, disconnect. Connecting the first time still goes through the old Settings page, because AniList sends you back to its address.
+  - **Steam and Trakt** (rebuilt): keys and profiles for Games, Films & TV and Stats.
+  - **Japanese & Anki, Discord, Blocked sources, Backups, This server**: the add-ons' own sections, each on its own page, restyled.
 - **New look, part 4: My books and Sources.**
   - **My books:** import EPUB, PDF, CBZ, CBR, TXT, HTML or Markdown (up to 80 MB), as a light novel/comic or as a book; it opens straight on its new series page. Imported files can be deleted from their series page.
   - **Sources:** your sources with an on/off switch each (search only asks the ones that are on), and Remove; find more manga and comic sources or novel sources by name and language, then Install, Update or Remove; turn on automatic source updates and Check now. Shows when the manga source engine is starting or stuck, with Restart.
