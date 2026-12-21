@@ -3,6 +3,7 @@
 Changes in Sekai (formerly Jacks-Omnireader), newest first. The base is OmniReader 3.0.8 by TheProPizza.
 
 ## 2026-12-21
+- **Game time counts on Stats:** the Activity this year calendar and the Last 30 days bars now include time on Steam (Time is reading, watching and gaming together; Games shows just gaming), and each day's tip says how it splits. Steam only reports all-time totals, so every 30 minutes Sekai notes them and logs what went up since; game time counts from when this update is on, and after the server's been off it goes on the day the game was last played.
 - **New look (first part of the rebuild), at `/next/`:** Sekai's screens are being rebuilt from scratch to match Yotei, Kintore and Tabi: Plus Jakarta Sans, light and dark (following the shared theme), a sidebar on computers and a bottom bar on phones (Home, Anime, My library, Updates, More), and the apps menu at the top.
   - Rebuilt so far: **Home** (search, Continue reading, Up next, Your day from Yotei, Recently read, Reading and Plan to read shelves, Airing in the next 24 hours), **Settings** (grouped like the other apps, with Appearance and Update) and **More**.
   - The add-on pages (Anime, YouTube, Friends, My library, Updates, Stats, Games, Films & TV, This week, Wrapped) run inside the new screens unchanged, styled to match; their own big heading moves up into the header.

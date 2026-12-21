@@ -52,8 +52,8 @@ export function statsRoutes(db: DB) {
     const names = new Map((db.prepare('SELECT title_id,name FROM jacks_title_meta WHERE user_id=?').all(uid) as any[]).map(r => [String(r.title_id), String(r.name)]));
     const series = (titleId: string) => library.get(titleId) || { id: titleId, name: names.get(titleId) || 'Unknown title', coverUrl: undefined, format: 'other' };
 
-    const days = new Map<string, { seconds: number; chapters: number; episodes: number; watchMinutes: number }>();
-    const at = (d: string) => { if (!days.has(d)) days.set(d, { seconds: 0, chapters: 0, episodes: 0, watchMinutes: 0 }); return days.get(d)!; };
+    const days = new Map<string, { seconds: number; chapters: number; episodes: number; watchMinutes: number; gameMinutes: number }>();
+    const at = (d: string) => { if (!days.has(d)) days.set(d, { seconds: 0, chapters: 0, episodes: 0, watchMinutes: 0, gameMinutes: 0 }); return days.get(d)!; };
     const titles = new Map<string, { id: string; name: string; coverUrl?: string; format: string; seconds: number; chapters: number; last: string }>();
     const title = (titleId: string) => {
       const s = series(titleId);
@@ -81,6 +81,14 @@ export function statsRoutes(db: DB) {
     for (const r of db.prepare('SELECT day,episodes,minutes FROM jacks_watch_log WHERE user_id=?').all(uid) as any[]) {
       const d = at(r.day); d.episodes += Number(r.episodes); d.watchMinutes += Number(r.minutes);
     }
+    // Game time per day, logged from Steam (see steam.ts). Only there once Steam is connected.
+    let gameMinutes = 0;
+    try {
+      for (const r of db.prepare("SELECT date(at/1000,'unixepoch',?) AS d, SUM(minutes) AS m FROM jacks_game_log GROUP BY d").all(shift) as any[]) {
+        if (!r.d) continue;
+        at(String(r.d)).gameMinutes += Number(r.m); gameMinutes += Number(r.m);
+      }
+    } catch { /* no game log yet */ }
     const anime = db.prepare('SELECT media_id,status,progress,title,cover_url,episodes,duration,format FROM jacks_anime_list WHERE user_id=?').all(uid) as any[];
     const animeStatus: Record<string, number> = {};
     for (const a of anime) {
@@ -115,6 +123,7 @@ export function statsRoutes(db: DB) {
         hours,
       },
       streak: { current, longest },
+      games: { minutes: gameMinutes, week: [...days].filter(([d]) => d >= step(today, -6) && d <= today).reduce((t, [, v]) => t + v.gameMinutes, 0) },
       days: [...days].filter(([d]) => d >= step(today, -370)).map(([d, v]) => ({ day: d, ...v })).sort((a, b) => a.day.localeCompare(b.day)),
       top: [...titles.values()].sort((a, b) => b.seconds - a.seconds || b.chapters - a.chapters).slice(0, 12),
       anime: {

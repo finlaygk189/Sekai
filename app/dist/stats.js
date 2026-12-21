@@ -154,6 +154,7 @@
     } catch (error) { root.querySelector('.sub').innerHTML = `<span class="err">${esc(error.message)}</span>`; return; }
     if (!root.isConnected) return;
     const r = stats.reading, byDay = new Map(stats.days.map(d => [d.day, d]));
+    const allSeconds = v => (v.seconds || 0) + ((v.watchMinutes || 0) + (v.gameMinutes || 0)) * 60;
     const since = stats.trackingSince ? `Reading time tracked since ${short(stats.trackingSince)}.` : 'Reading time starts counting the next time you open a chapter.';
     const plural = (n, w) => `${num(n)} ${w}${n === 1 ? '' : 's'}`;
     root.innerHTML = `
@@ -171,7 +172,7 @@
           <div class="tile"><span>Streak</span><b>${plural(stats.streak.current, 'day')}</b><small>Best: ${plural(stats.streak.longest, 'day')}</small></div>
         </div>
         <div class="grid2">
-          <div class="card"><div class="ch"><h2>Last 30 days</h2><div class="seg" data-metric><button data-m="seconds" class="on">Time</button><button data-m="chapters">Chapters</button><button data-m="episodes">Episodes</button></div></div>
+          <div class="card"><div class="ch"><h2>Last 30 days</h2><div class="seg" data-metric><button data-m="total" class="on">Time</button><button data-m="chapters">Chapters</button><button data-m="episodes">Episodes</button><button data-m="games">Games</button></div></div>
             <div class="bars" data-bars></div><div class="axis"><span>${short(step(stats.today, -29))}</span><span>${short(step(stats.today, -15))}</span><span>Today</span></div></div>
           <div class="card"><div class="ch"><h2>Goals</h2><button class="btn" data-edit-goals>Edit goals</button></div><div data-goals></div></div>
         </div>
@@ -222,12 +223,14 @@
 
     const bars = root.querySelector('[data-bars]');
     const drawBars = metric => {
-      const values = Array.from({ length: 30 }, (_, i) => { const d = step(stats.today, i - 29); return { d, v: byDay.get(d)?.[metric] || 0 }; });
+      // Time: everything together (reading, watching and games). Games: Steam time only.
+      const pick = (v) => !v ? 0 : metric === 'total' ? allSeconds(v) : metric === 'games' ? (v.gameMinutes || 0) * 60 : v[metric] || 0;
+      const values = Array.from({ length: 30 }, (_, i) => { const d = step(stats.today, i - 29); return { d, v: pick(byDay.get(d)) }; });
       const max = Math.max(1, ...values.map(x => x.v));
-      const label = v => metric === 'seconds' ? time(v) : `${v} ${metric}`;
+      const label = v => metric === 'total' || metric === 'games' ? time(v) : `${v} ${metric}`;
       bars.innerHTML = values.map(({ d, v }) => `<div class="${v ? '' : 'zero'}" style="height:${Math.max(3, (v / max) * 100)}%" title="${short(d)}: ${label(v)}"></div>`).join('');
     };
-    drawBars('seconds');
+    drawBars('total');
     root.querySelector('[data-metric]').addEventListener('click', e => {
       const b = e.target.closest('button'); if (!b) return;
       for (const x of b.parentElement.children) x.classList.toggle('on', x === b);
@@ -238,14 +241,15 @@
     const heat = root.querySelector('[data-heat]');
     let start = step(stats.today, -364);
     while (new Date(start + 'T12:00:00Z').getUTCDay() !== 1) start = step(start, -1);
-    const score = d => { const v = byDay.get(d); return v ? v.seconds / 60 + v.chapters * 4 + v.watchMinutes : 0; };
+    const score = d => { const v = byDay.get(d); return v ? v.seconds / 60 + v.chapters * 4 + v.watchMinutes + (v.gameMinutes || 0) : 0; };
     const cells = [];
     for (let d = start; d <= stats.today; d = step(d, 1)) cells.push(d);
     const top = Math.max(1, ...cells.map(score));
     heat.innerHTML = cells.map(d => {
       const s = score(d), v = byDay.get(d);
       const level = s ? 0.25 + 0.75 * Math.min(1, s / top) : 0;
-      const tip = `${short(d)}: ${v ? `${time(v.seconds)}, ${v.chapters} chapters${v.episodes ? `, ${v.episodes} episodes` : ''}` : 'nothing'}`;
+      const tip = `${short(d)}: ${v ? [v.seconds ? `${time(v.seconds)} reading` : '', v.chapters ? `${v.chapters} chapters` : '', v.episodes ? `${v.episodes} episodes` : '',
+        v.gameMinutes ? `${time(v.gameMinutes * 60)} gaming` : ''].filter(Boolean).join(', ') || 'nothing' : 'nothing'}${v && allSeconds(v) ? ` (${time(allSeconds(v))} in all)` : ''}`;
       return `<i title="${tip}" style="${level ? `background:var(--accent);opacity:${level.toFixed(2)}` : ''}"></i>`;
     }).join('');
     heat.scrollLeft = heat.scrollWidth;

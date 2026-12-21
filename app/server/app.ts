@@ -455,7 +455,7 @@ export function createApp(options: AppOptions = {}) {
     res.setHeader('Content-Disposition', `attachment; filename="Sekai export ${new Date().toISOString().slice(0, 10)}.zip"`);
     res.send(buffer);
   });
-  app.use('/api/games', steamRoutes(dataDir, req => loopback(req.socket.remoteAddress) && (!app.locals.phoneAccess || app.locals.phoneAccess.isLocalControl(req))));
+  app.use('/api/games', steamRoutes(dataDir, req => loopback(req.socket.remoteAddress) && (!app.locals.phoneAccess || app.locals.phoneAccess.isLocalControl(req)), db));
   app.use('/api/trakt', traktRoutes(dataDir, req => loopback(req.socket.remoteAddress) && (!app.locals.phoneAccess || app.locals.phoneAccess.isLocalControl(req))));
   app.locals.jacksClose = () => { chapterUpdates.close(); backups.close(); alLibrary.close(); discord.close(); langApi.close(); relay?.close(); pcRelayServer?.close(); };
   app.get('/api/app-update', async (req, res) => {

@@ -6,11 +6,12 @@ import { Router, type Request } from 'express';
 import { z } from 'zod';
 import { readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
+import type { DB } from './db';
 
 const API = 'https://api.steampowered.com';
 class SteamError extends Error { constructor(message: string, public status = 502) { super(message); } }
 
-export function steamRoutes(dataDir: string, isLocal: (req: Request) => boolean) {
+export function steamRoutes(dataDir: string, isLocal: (req: Request) => boolean, db?: DB) {
   const file = join(dataDir, 'steam.json');
   const read = (): { apiKey?: string; steamId?: string } => { try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return {}; } };
   const write = (v: object) => { writeFileSync(file + '.tmp', JSON.stringify(v), { mode: 0o600 }); renameSync(file + '.tmp', file); };
@@ -41,6 +42,39 @@ export function steamRoutes(dataDir: string, isLocal: (req: Request) => boolean)
     const r = await call('/ISteamUser/ResolveVanityURL/v1/', { vanityurl: vanity }, 0);
     if (r.response?.success !== 1) throw new SteamError(`No Steam profile called "${vanity}".`, 404);
     return String(r.response.steamid);
+  }
+
+  // Sekai: game time per day. Steam only gives each game's all-time minutes (and the last two weeks), so every
+  // 30 minutes Sekai notes the totals and logs what went up since last time. Stats adds it to each day.
+  // It starts counting from when this runs; Steam has no day-by-day history to fill in earlier days.
+  if (db) {
+    db.exec(`CREATE TABLE IF NOT EXISTS jacks_game_totals(appid INTEGER PRIMARY KEY, minutes INTEGER NOT NULL, at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS jacks_game_log(at INTEGER NOT NULL, appid INTEGER NOT NULL, name TEXT NOT NULL, minutes INTEGER NOT NULL);
+      CREATE INDEX IF NOT EXISTS jacks_game_log_at ON jacks_game_log(at);`);
+    const sample = async () => {
+      const { steamId, apiKey } = read();
+      if (!steamId || !apiKey) return;
+      const owned = await call('/IPlayerService/GetOwnedGames/v1/', { steamid: steamId, include_appinfo: 1, include_played_free_games: 1 }, 0).catch(() => null);
+      const games: any[] = owned?.response?.games || [];
+      if (!games.length) return;
+      const now = Date.now();
+      const last = new Map((db.prepare('SELECT appid,minutes,at FROM jacks_game_totals').all() as any[]).map(r => [Number(r.appid), r]));
+      const save = db.prepare('INSERT INTO jacks_game_totals(appid,minutes,at) VALUES(?,?,?) ON CONFLICT(appid) DO UPDATE SET minutes=excluded.minutes, at=excluded.at');
+      const log = db.prepare('INSERT INTO jacks_game_log(at,appid,name,minutes) VALUES(?,?,?,?)');
+      for (const g of games) {
+        const total = Number(g.playtime_forever) || 0, before: any = last.get(Number(g.appid));
+        if (before && total > Number(before.minutes)) {
+          const played = total - Number(before.minutes);
+          // After a long gap (server off), put it on the day the game was last played rather than today.
+          const lastPlayed = g.rtime_last_played ? g.rtime_last_played * 1000 : now;
+          const at = now - Number(before.at) > 2 * 3600_000 && lastPlayed > Number(before.at) ? Math.min(now, lastPlayed) : now;
+          log.run(at, Number(g.appid), String(g.name || 'Game'), played);
+        }
+        if (!before || total !== Number(before.minutes)) save.run(Number(g.appid), total, now);
+      }
+    };
+    setTimeout(() => sample().catch(() => {}), 60_000).unref?.();
+    setInterval(() => sample().catch(() => {}), 30 * 60_000).unref?.();
   }
 
   const router = Router();
