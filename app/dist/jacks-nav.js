@@ -37,11 +37,9 @@ window.omCopy = async (text) => {
     kintore: '<path d="M14.4 14.4 9.6 9.6"/><path d="M18.657 21.485a2 2 0 1 1-2.829-2.828l-1.767 1.768a2 2 0 1 1-2.829-2.829l6.364-6.364a2 2 0 1 1 2.829 2.829l-1.768 1.767a2 2 0 1 1 2.828 2.829z"/><path d="m21.5 21.5-1.4-1.4"/><path d="M3.9 3.9 2.5 2.5"/><path d="M6.404 12.768a2 2 0 1 1-2.829-2.829l1.768-1.767a2 2 0 1 1-2.828-2.829l2.828-2.828a2 2 0 1 1 2.829 2.828l1.767-1.768a2 2 0 1 1 2.829 2.829z"/>',
     hub: '<rect width="7" height="7" x="3" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="3" rx="1.5"/><rect width="7" height="7" x="3" y="14" rx="1.5"/><rect width="7" height="7" x="14" y="14" rx="1.5"/>',
   };
-  // Hub: the start page on the same server (port 8000). Only on my own copy, reached at its
-  // Tailscale name with no port; friends' copies (own ports) and the PC (localhost) don't get it.
-  // To point it somewhere else: localStorage.setItem('sekai:hub-url', 'http://…').
+  // My own copy: reached at its Tailscale name with no port. It gets every app in the Apps menu;
+  // friends' copies (own ports) get only the apps they're linked to, and the PC (localhost) none.
   const HUB = (() => {
-    try { const own = localStorage.getItem('sekai:hub-url'); if (own) return own; } catch { /* */ }
     return location.hostname.endsWith('.ts.net') && !location.port ? `http://${location.hostname}:8000` : null;
   })();
   // Sidebar: Home, Discover, Anime, YouTube, Friends, My library, Updates, Stats, Games.
@@ -153,17 +151,12 @@ window.omCopy = async (text) => {
         const before = nav.querySelector(`.nav-item[href="${tab.after}"]`);
         if (before) before.after(a); else nav.appendChild(a);
       }
-      if (nav.classList.contains('main-nav')) for (const l of LINKS) {
-        if (nav.querySelector(`[data-om-link="${l.id}"]`)) continue;
-        const a = document.createElement('a');
-        a.className = 'nav-item'; a.href = l.url; a.title = l.label; a.dataset.omLink = l.id;
-        a.innerHTML = `${icon(l.id)}<span></span>`; a.querySelector('span').textContent = l.label;
-        nav.appendChild(a);
-      }
-      if (HUB && nav.classList.contains('main-nav') && !nav.querySelector('[data-om-hub]')) {
-        const a = document.createElement('a');
-        a.className = 'nav-item'; a.href = HUB; a.title = 'Hub'; a.dataset.omHub = '1';
-        a.innerHTML = `${icon('hub')}<span>Hub</span>`;
+      // Apps: the same menu as in Yotei, Kintore and Tabi, for hopping to your other apps.
+      if (showApps() && window.Suite && nav.classList.contains('main-nav') && !nav.querySelector('[data-om-apps]')) {
+        const a = document.createElement('button');
+        a.type = 'button'; a.className = 'nav-item'; a.title = 'Your apps'; a.dataset.omApps = '1';
+        a.innerHTML = `${icon('hub')}<span>Apps</span>`;
+        a.addEventListener('click', () => window.Suite.openApps(appsOpts(), a));
         nav.appendChild(a);
       }
       if (nav.classList.contains('mobile-nav') && !nav.querySelector('.om-more-btn')) {
@@ -182,17 +175,20 @@ window.omCopy = async (text) => {
     ['friends', 'Friends', '/#/friends'], ['collection', 'My library', '/#/collection'], ['calendar', 'This week', '/#/calendar'], ['downloads', 'Offline', '/downloads'],
     ['sources', 'Sources', '/sources'], ['settings', 'Settings', '/settings'],
   ];
-  if (HUB) PHONE_MORE.push(['hub', 'Hub', HUB]);
   // Other apps this copy is linked to (Tabi, Kintore), from `sudo sekai-friend link <name> tabi`.
+  // Your own copy (no port in the address) gets every app; a friend's gets Sekai plus its links.
   const LINKS = [];
+  const showApps = () => !!HUB || LINKS.length > 0;
+  const appsOpts = () => ({ current: 'sekai', owner: !!HUB, also: LINKS.map((l) => l.id) });
+  const addAppsToMore = () => { if (showApps() && !PHONE_MORE.some(([id]) => id === 'hub')) PHONE_MORE.push(['hub', 'Apps', '#om-apps']); };
+  addAppsToMore();
   fetch('/api/links', { credentials: 'same-origin' }).then(r => r.ok ? r.json() : []).then(list => {
     for (const l of Array.isArray(list) ? list : []) {
       if (!/^https?:\/\//.test(l.url || '')) continue;
       const id = ICONS[String(l.label).toLowerCase()] ? String(l.label).toLowerCase() : 'hub';
       LINKS.push({ id, label: String(l.label), url: l.url });
-      PHONE_MORE.push([id, String(l.label).replace(/[<>&"]/g, ''), l.url.replace(/"/g, '%22')]);
     }
-    if (LINKS.length) addTabs();
+    if (LINKS.length) { addAppsToMore(); addTabs(); }
   }).catch(() => {});
   function moreBadge() {
     const n = PHONE_MORE.reduce((sum, [id]) => sum + (badges[id] || 0), 0);
@@ -209,6 +205,7 @@ window.omCopy = async (text) => {
       const a = e.target.closest('a[data-path]'); if (!a) return;
       e.preventDefault(); closeMore();
       const path = a.dataset.path;
+      if (path === '#om-apps') { if (window.Suite) window.Suite.openApps(appsOpts(), document.querySelector('.om-more-btn') || a); return; }
       if (path.startsWith('/#')) go(path);
       else { const link = document.querySelector(`.mobile-nav .nav-item[href="${path}"], .main-nav .nav-item[href="${path}"]`); if (link) link.click(); else location.href = path; }
     });

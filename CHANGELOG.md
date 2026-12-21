@@ -2,6 +2,9 @@
 
 Changes in Sekai (formerly Jacks-Omnireader), newest first. The base is OmniReader 3.0.8 by TheProPizza.
 
+## 2026-12-21
+- **Apps menu:** the sidebar's Hub link is now **Apps**, the same menu as in Yotei, Kintore and Tabi (under More on a phone). Your copy lists every app; a friend's lists the apps it's linked to with `sekai-friend link`. Sekai keeps its own dark look for now, so the shared light/dark switch in the other apps doesn't change it yet.
+
 ## 2026-12-20
 - **Buttons over to your other apps in a friend's Sekai:** `sudo sekai-friend link jack tabi` puts a Tabi button in Jack's sidebar (and under More on a phone); `kintore` works too, and `off` takes it away. Each copy only shows the apps it's been linked to (`SEKAI_LINKS` in its settings file, read through `/api/links`).
 - **Fix: tapping a search suggestion on a phone did nothing.** Tapping closed the keyboard, which closed the suggestions before the tap landed. The list now waits a moment before closing, so the tap goes through. (Patched in the built app: `index-jacks07.js`.)

@@ -1,0 +1,4 @@
+
+/* Shared apps menu (suite.css) in Sekai's colours */
+.suite-pop { --card: var(--surface-raised); --ink: var(--text); --line: var(--border); --soft: var(--surface-hover); font-family: inherit; }
+.suite-pop { z-index: 300 !important; } .suite-pop-bg { z-index: 299 !important; }
