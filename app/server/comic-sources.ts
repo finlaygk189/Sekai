@@ -90,6 +90,8 @@ export class ComicSources {
   private refreshErrors = new BoundedCache<string>(256 * 1024, 100);
   private images = new BoundedCache<{ body: Buffer; contentType: string }>(16 * 1024 * 1024, 100);
   private imageFlights = new Map<string, Promise<{ body: Buffer; contentType: string }>>();
+  // Why the last page image of each chapter failed, so "too many images" can say what actually went wrong.
+  private imageErrors = new Map<string, { message: string; at: number }>();
   private pageFlights = new Map<string, Promise<NativeChapter>>();
   private pageRepairs = new BoundedCache<boolean>(1024, 1000);
   private generation = 0;
@@ -783,8 +785,13 @@ export class ComicSources {
     const flightKey = `${generation}:${key}`;
     const previous = this.imageFlights.get(flightKey);
     if (previous) return previous;
-    if (this.imageFlights.size >= 32)
-      throw new ProviderError('Too many images are loading. Retry this page shortly.', 429);
+    const chapterKey = `${providerId}:${mangaId}:${chapterId || 'cover'}`;
+    if (this.imageFlights.size >= 32) {
+      const last = this.imageErrors.get(chapterKey);
+      throw new ProviderError(last && Date.now() - last.at < 300000
+        ? `Pages from this chapter keep failing: ${last.message}`
+        : 'Too many images are loading. Retry this page shortly.', 429);
+    }
     const pending = (async () => {
       let index: number | undefined;
       const resolveIndex = async () =>
@@ -854,9 +861,22 @@ export class ComicSources {
       if (generation === this.generation)
         this.images.set(key, result, TITLE_TTL, result.body.byteLength);
       return result;
-    })().finally(() => this.imageFlights.delete(flightKey));
-    this.imageFlights.set(flightKey, pending);
-    return pending;
+    })();
+    // A page that takes over a minute gives up its place, so a slow or blocked source can't jam every other page.
+    let timer: NodeJS.Timeout | undefined;
+    const bounded = Promise.race([pending, new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new ProviderError('The source took over a minute to send this page. It may be down, or blocking the server.', 504)), 60000);
+    })]).then(
+      (result) => { this.imageErrors.delete(chapterKey); return result; },
+      (error) => {
+        if (!(error instanceof ProviderError && error.status === 429)) this.imageErrors.set(chapterKey, { message: String(error?.message || 'The page failed to load.'), at: Date.now() });
+        if (this.imageErrors.size > 200) this.imageErrors.delete(this.imageErrors.keys().next().value!);
+        throw error;
+      },
+    ).finally(() => { clearTimeout(timer); this.imageFlights.delete(flightKey); });
+    pending.catch(() => {});  // still settles in the background after a time-out
+    this.imageFlights.set(flightKey, bounded);
+    return bounded;
   }
   async preferences(id: string) {
     const source = this.source(id);

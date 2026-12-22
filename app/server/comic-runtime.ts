@@ -597,7 +597,9 @@ export class ComicRuntime {
         ...(ignoreCancellation || !this.controller ? [] : [this.controller.signal]),
         ...(options.signal ? [options.signal] : []),
         AbortSignal.timeout(
-          /^\/api\/v1\/(?:manga\/|source\/[^/]+\/(?:search|popular|latest))/.test(path)
+          /^\/api\/v1\/manga\/\d+\/(?:chapter\/\d+\/page\/|thumbnail)/.test(path)
+            ? 45000  // one page image: don't hold a place for minutes
+            : /^\/api\/v1\/(?:manga\/|source\/[^/]+\/(?:search|popular|latest))/.test(path)
             ? 150000
             : 40000,
         ),

@@ -212,27 +212,53 @@
         vp.style.setProperty('--zoom', `${prefs.zoom / 100}`); vp.style.setProperty('--gap', `${prefs.pageGap}px`);
         vp.dataset.fit = prefs.fit; vp.dataset.mode = prefs.comicMode; vp.dataset.dir = prefs.direction;
       };
-      // A page that won't load says why (the server's reason) and gets a Retry button, instead of staying a grey block.
-      // It retries once by itself first: the source engine may still be starting, or busy.
-      let failed = 0, banner = null;
-      const again = (im, p) => { im.style.display = ''; im.src = `${p.url}${p.url.includes('?') ? '&' : '?'}r=${Date.now()}`; };
-      const pageFailed = async (im, p, i) => {
-        if (!im.dataset.retried) { im.dataset.retried = '1'; setTimeout(() => again(im, p), 2000); return; }
-        let why = navigator.onLine === false ? 'You\'re offline.' : '';
-        if (!why) try { const r = await fetch(p.url, { credentials: 'include', cache: 'no-store' }); why = r.ok ? 'It came through on a second try. Tap Retry.' : ((await r.json().catch(() => null))?.error?.message || `The server answered ${r.status}.`); } catch { why = 'Couldn\'t reach Sekai.'; }
-        im.previousElementSibling?.classList?.contains('r-page-fail') && im.previousElementSibling.remove();
+      // Pages load a few at a time, in order, so a long chapter doesn't ask the server for everything at once.
+      // A page that fails retries quietly (longer waits when the server's busy), then says why with a Retry button.
+      let failed = 0, banner = null, active = 0;
+      const queue = [];
+      const pump = () => {
+        while (active < 4 && queue.length) {
+          const im = queue.shift();
+          if (!im.isConnected) continue;  // a page from a layout that's gone
+          active++; im.dataset.loading = '1';
+          im.src = `${pages[Number(im.dataset.i)].url}${im.dataset.tries ? `${pages[Number(im.dataset.i)].url.includes('?') ? '&' : '?'}r=${Date.now()}` : ''}`;
+        }
+      };
+      const settle = (im) => { if (im.dataset.loading) { delete im.dataset.loading; active--; } pump(); };
+      const load = (im, first) => { if (first) queue.unshift(im); else queue.push(im); queueMicrotask(pump); };
+      const again = (im) => { im.style.display = ''; load(im, true); };
+      const showFail = (im, i, why) => {
+        if (im.previousElementSibling?.classList?.contains('r-page-fail')) im.previousElementSibling.remove();
         const box = el('div', { class: 'r-page-fail' }, el('b', {}, `Page ${i + 1} didn't load`), el('span', {}, why),
-          el('button', { type: 'button', onclick: (e) => { e.stopPropagation(); box.remove(); delete im.dataset.retried; im.dataset.retried = '1'; again(im, p); } }, 'Retry'));
+          el('button', { type: 'button', onclick: (e) => { e.stopPropagation(); box.remove(); im.dataset.tries = '1'; again(im); } }, 'Retry'));
         im.style.display = 'none'; im.before(box);
         if (++failed === 3 && !banner) {
           banner = el('div', { class: 'r-page-fail r-fail-banner' }, el('b', {}, 'Pages aren\'t loading from this source'),
             el('span', {}, `${why} If this source is one that blocks servers (MangaFire, for example), check Settings › Blocked sources. Otherwise try the chapter from another source on the series' page.`),
-            el('button', { type: 'button', onclick: (e) => { e.stopPropagation(); banner.remove(); banner = null; failed = 0; vp.querySelectorAll('.r-page-fail').forEach((b) => b.remove()); vp.querySelectorAll('img[data-i]').forEach((x) => { if (x.style.display === 'none') again(x, pages[Number(x.dataset.i)]); }); } }, 'Retry all'));
+            el('button', { type: 'button', onclick: (e) => { e.stopPropagation(); banner.remove(); banner = null; failed = 0; vp.querySelectorAll('.r-page-fail').forEach((x) => x.remove());
+              vp.querySelectorAll('img[data-i]').forEach((x) => { if (x.style.display === 'none') { x.dataset.tries = '1'; again(x); } }); } }, 'Retry all'));
           vp.prepend(banner);
         }
       };
-      const img = (p, i, eager) => el('img', { src: p.url, alt: `Page ${i + 1}`, loading: eager ? 'eager' : 'lazy', decoding: 'async', draggable: 'false', referrerpolicy: 'no-referrer',
-        width: p.width || null, height: p.height || null, 'data-i': i, onerror: (e) => { void pageFailed(e.currentTarget, p, i); } });
+      const pageFailed = async (im, i) => {
+        settle(im);
+        const tries = Number(im.dataset.tries || 0) + 1; im.dataset.tries = String(tries);
+        if (navigator.onLine === false) { showFail(im, i, 'You\'re offline.'); return; }
+        let status = 0, why = '';
+        try { const r = await fetch(`${pages[i].url}${pages[i].url.includes('?') ? '&' : '?'}why=${Date.now()}`, { credentials: 'include', cache: 'no-store' }); status = r.status; why = r.ok ? '' : ((await r.json().catch(() => null))?.error?.message || `The server answered ${r.status}.`); }
+        catch { why = 'Couldn\'t reach Sekai.'; }
+        if (!why) { again(im); return; }  // it came through this time
+        const busy = status === 429 && !/keep failing/.test(why);
+        if (tries < (busy ? 6 : 2)) { setTimeout(() => again(im), busy ? 2000 * tries : 2000); return; }
+        showFail(im, i, why);
+      };
+      const img = (p, i, eager) => {
+        const im = el('img', { alt: `Page ${i + 1}`, decoding: 'async', draggable: 'false', referrerpolicy: 'no-referrer',
+          width: p.width || null, height: p.height || null, 'data-i': i,
+          onload: (e) => settle(e.currentTarget), onerror: (e) => { void pageFailed(e.currentTarget, i); } });
+        load(im, false);  // in page order
+        return im;
+      };
       if (!pages.length) vp.append(el('p', { class: 'r-error' }, 'This chapter has no pages.'));
       const drawComic = () => {
         fitStyle(); cleanupMode?.(); vp.replaceChildren();
