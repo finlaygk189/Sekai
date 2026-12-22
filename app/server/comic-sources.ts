@@ -868,7 +868,16 @@ export class ComicSources {
       timer = setTimeout(() => reject(new ProviderError('The source took over a minute to send this page. It may be down, or blocking the server.', 504)), 60000);
     })]).then(
       (result) => { this.imageErrors.delete(chapterKey); return result; },
-      (error) => {
+      (raw) => {
+        // Name what went wrong, instead of the server's generic "Something went wrong".
+        const name = (raw as any)?.name, code = (raw as any)?.cause?.code;
+        const error = raw instanceof ProviderError ? raw
+          : name === 'TimeoutError' || name === 'AbortError'
+            ? new ProviderError('The source didn\'t send this page within 45 seconds. It may be down or blocking the server.', 504)
+            : name === 'TypeError' || code
+              ? new ProviderError(`Couldn't reach the manga source engine${code ? ` (${code})` : ''}. It may be restarting: try again in a minute.`, 503)
+              : new ProviderError(`This page failed: ${String((raw as any)?.message || name || 'unknown error').slice(0, 160)}`, 502);
+        if (!(raw instanceof ProviderError)) console.error('[comics] page image failed:', providerId, name || '', code || '', String((raw as any)?.message || '').slice(0, 200));
         if (!(error instanceof ProviderError && error.status === 429)) this.imageErrors.set(chapterKey, { message: String(error?.message || 'The page failed to load.'), at: Date.now() });
         if (this.imageErrors.size > 200) this.imageErrors.delete(this.imageErrors.keys().next().value!);
         throw error;

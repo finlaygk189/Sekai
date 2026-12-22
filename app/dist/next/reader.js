@@ -236,7 +236,7 @@
         if (++failed === 3 && !banner) {
           note?.remove(); note = null;
           banner = el('div', { class: 'r-page-fail r-fail-banner' }, el('b', {}, 'Pages aren\'t loading from this source'),
-            el('span', {}, `${why} If this source is one that blocks servers (MangaFire, for example), check Settings › Blocked sources. Otherwise try the chapter from another source on the series' page.`),
+            el('span', {}, elsewhere || `${why} If this source is one that blocks servers (MangaFire, for example), check Settings › Blocked sources. Otherwise try the chapter from another source on the series' page.`),
             el('button', { type: 'button', onclick: (e) => { e.stopPropagation(); banner.remove(); banner = null; failed = 0; vp.querySelectorAll('.r-page-fail').forEach((x) => x.remove());
               vp.querySelectorAll('img[data-i]').forEach((x) => { if (x.style.display === 'none') { x.dataset.tries = '1'; again(x); } }); } }, 'Retry all'));
           notes.append(banner);
@@ -253,7 +253,7 @@
         const busy = status === 429 && !/keep failing/.test(why);
         if (!banner) {  // say what's wrong straight away, while it keeps trying
           if (!note) { note = el('div', { class: 'r-page-note', role: 'status' }); notes.append(note); }
-          if (!busy || !note.textContent) note.textContent = `Some pages are having trouble: ${why} Still trying…`;
+          if (!looking && (!busy || !note.textContent)) note.textContent = `Some pages are having trouble: ${why} Still trying…`;
         }
         if (!busy) void findElsewhere(why);
         if (tries < (busy ? 6 : 2)) { setTimeout(() => again(im), busy ? 2000 * tries : 2000); return; }
@@ -261,18 +261,24 @@
       };
       // When this source won't send its pages, look for the same chapter on your other sources, check its first page
       // really loads, and switch to it. (Each source has its own copy of a series, so this finds the series by name.)
-      let looking = false;
+      let looking = false, elsewhere = '';
       const norm = (x) => String(x || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '');
       const sameSeries = (a, b) => { const x = norm(a), y = norm(b); if (!x || !y) return false; if (x === y) return true; const [s1, l1] = x.length < y.length ? [x, y] : [y, x]; return l1.includes(s1) && s1.length / l1.length > 0.7; };
       const findElsewhere = async (why) => {
         if (looking || offline || chapter.number == null || !title.title) return;
         looking = true;
-        const say = (t) => { if (banner) return; if (!note) { note = el('div', { class: 'r-page-note', role: 'status' }); notes.append(note); } note.textContent = t; };
+        const say = (t) => {
+          elsewhere = t;
+          if (banner) { banner.querySelector('span').textContent = t; return; }
+          if (!note) { note = el('div', { class: 'r-page-note', role: 'status' }); notes.append(note); }
+          note.textContent = t;
+        };
         try {
           say(`Pages aren't coming from this source (${why.replace(/\.$/, '')}). Looking for Chapter ${chapter.number} on your other sources…`);
           const r = await api(`/api/search?${new URLSearchParams({ q: title.title })}`);
           const here = title.providerId || String(titleId).split(':')[0];
           const names = new Map((r.sources || []).map((x) => [x.id, x.name]));
+          const hereName = names.get(here) || 'this source';
           const picks = (r.titles || []).filter((t) => t.id !== titleId && t.providerId !== here && sameSeries(t.title, title.title)).slice(0, 5);
           for (const t of picks) {
             if (!root.isConnected) return;
@@ -292,7 +298,9 @@
               return;
             } catch { /* try the next source */ }
           }
-          say(`Couldn't find Chapter ${chapter.number} working on your other sources. ${why} Still trying this one…`);
+          say(picks.length
+            ? `${hereName} isn't sending Chapter ${chapter.number}'s pages (${why.replace(/\.$/, '')}), and none of your other sources had it working either. Still trying…`
+            : `${hereName} isn't sending Chapter ${chapter.number}'s pages (${why.replace(/\.$/, '')}). None of your other sources has this series: add one from Sources › Find sources, and Sekai will switch to it by itself.`);
         } catch { looking = false; }
       };
       // Just switched here from a failing source: say so.
