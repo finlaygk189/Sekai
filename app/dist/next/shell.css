@@ -367,3 +367,4 @@ html:has(body.reading) { background: #000; }
 .r-page-fail button { min-height: 40px; padding: 0 18px; border-radius: 10px; border: 1px solid rgba(127,127,127,.4); background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
 .r-fail-banner { margin-bottom: 12px; border: 1px solid rgba(210,69,58,.5); }
 .r-page-note { width: min(100%, 900px); margin: 0 auto 10px; padding: 12px 16px; border-radius: 12px; background: rgba(210,150,40,.14); border: 1px solid rgba(210,150,40,.45); font-size: 14px; line-height: 1.45; text-align: center; }
+.r-notes:empty { display: none; } .r-notes { padding-top: 8px; }

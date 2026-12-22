@@ -207,7 +207,8 @@
     if (isComic) {
       const pages = content.pages || [];
       const vp = el('div', { class: 'reader-viewport' });
-      view.append(vp);
+      const notes = el('div', { class: 'r-notes' });  // messages about pages; kept outside vp, which is redrawn
+      view.append(notes, vp);
       const fitStyle = () => {
         vp.style.setProperty('--zoom', `${prefs.zoom / 100}`); vp.style.setProperty('--gap', `${prefs.pageGap}px`);
         vp.dataset.fit = prefs.fit; vp.dataset.mode = prefs.comicMode; vp.dataset.dir = prefs.direction;
@@ -238,7 +239,7 @@
             el('span', {}, `${why} If this source is one that blocks servers (MangaFire, for example), check Settings › Blocked sources. Otherwise try the chapter from another source on the series' page.`),
             el('button', { type: 'button', onclick: (e) => { e.stopPropagation(); banner.remove(); banner = null; failed = 0; vp.querySelectorAll('.r-page-fail').forEach((x) => x.remove());
               vp.querySelectorAll('img[data-i]').forEach((x) => { if (x.style.display === 'none') { x.dataset.tries = '1'; again(x); } }); } }, 'Retry all'));
-          vp.prepend(banner);
+          notes.append(banner);
         }
       };
       const pageFailed = async (im, i) => {
@@ -251,12 +252,57 @@
         if (!why) { again(im); return; }  // it came through this time
         const busy = status === 429 && !/keep failing/.test(why);
         if (!banner) {  // say what's wrong straight away, while it keeps trying
-          if (!note) { note = el('div', { class: 'r-page-note', role: 'status' }); vp.prepend(note); }
+          if (!note) { note = el('div', { class: 'r-page-note', role: 'status' }); notes.append(note); }
           if (!busy || !note.textContent) note.textContent = `Some pages are having trouble: ${why} Still trying…`;
         }
+        if (!busy) void findElsewhere(why);
         if (tries < (busy ? 6 : 2)) { setTimeout(() => again(im), busy ? 2000 * tries : 2000); return; }
         showFail(im, i, why);
       };
+      // When this source won't send its pages, look for the same chapter on your other sources, check its first page
+      // really loads, and switch to it. (Each source has its own copy of a series, so this finds the series by name.)
+      let looking = false;
+      const norm = (x) => String(x || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '');
+      const sameSeries = (a, b) => { const x = norm(a), y = norm(b); if (!x || !y) return false; if (x === y) return true; const [s1, l1] = x.length < y.length ? [x, y] : [y, x]; return l1.includes(s1) && s1.length / l1.length > 0.7; };
+      const findElsewhere = async (why) => {
+        if (looking || offline || chapter.number == null || !title.title) return;
+        looking = true;
+        const say = (t) => { if (banner) return; if (!note) { note = el('div', { class: 'r-page-note', role: 'status' }); notes.append(note); } note.textContent = t; };
+        try {
+          say(`Pages aren't coming from this source (${why.replace(/\.$/, '')}). Looking for Chapter ${chapter.number} on your other sources…`);
+          const r = await api(`/api/search?${new URLSearchParams({ q: title.title })}`);
+          const here = title.providerId || String(titleId).split(':')[0];
+          const names = new Map((r.sources || []).map((x) => [x.id, x.name]));
+          const picks = (r.titles || []).filter((t) => t.id !== titleId && t.providerId !== here && sameSeries(t.title, title.title)).slice(0, 5);
+          for (const t of picks) {
+            if (!root.isConnected) return;
+            try {
+              const d = await api(`/api/titles/${encodeURIComponent(t.id)}`);
+              const ch = (d.chapters || []).find((c) => c.number != null && Number(c.number) === Number(chapter.number));
+              if (!ch) continue;
+              const c = await api(`/api/chapters/${encodeURIComponent(ch.id)}?titleId=${encodeURIComponent(t.id)}`);
+              const first = c?.pages?.[0]?.url;
+              if (!first) continue;
+              const res = await fetch(first, { credentials: 'include', cache: 'no-store' });
+              if (!res.ok || !/^image\//.test(res.headers.get('content-type') || '')) continue;
+              const name = names.get(t.providerId) || 'another source';
+              try { sessionStorage.setItem('sekai-switched', JSON.stringify({ to: ch.id, from: names.get(here) || 'the other source', name })); } catch { /* fine */ }
+              say(`Found it on ${name}. Switching…`);
+              setTimeout(() => go(`#/read/${encodeURIComponent(t.id)}/${encodeURIComponent(ch.id)}`), 800);
+              return;
+            } catch { /* try the next source */ }
+          }
+          say(`Couldn't find Chapter ${chapter.number} working on your other sources. ${why} Still trying this one…`);
+        } catch { looking = false; }
+      };
+      // Just switched here from a failing source: say so.
+      try {
+        const sw = JSON.parse(sessionStorage.getItem('sekai-switched') || 'null');
+        if (sw && sw.to === chapterId) {
+          sessionStorage.removeItem('sekai-switched');
+          notes.append(el('div', { class: 'r-page-note r-switched', role: 'status' }, `Reading from ${sw.name}, because ${sw.from} wasn't sending its pages.`));
+        }
+      } catch { /* fine */ }
       const img = (p, i, eager) => {
         const im = el('img', { alt: `Page ${i + 1}`, decoding: 'async', draggable: 'false', referrerpolicy: 'no-referrer',
           width: p.width || null, height: p.height || null, 'data-i': i,
