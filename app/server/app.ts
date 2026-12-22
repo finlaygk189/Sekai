@@ -575,8 +575,21 @@ export function createApp(options: AppOptions = {}) {
   app.post('/api/extensions/:pkg/:action', async (req, res) => {
     sourceOwner(req);
     const action = z.enum(['install', 'update', 'uninstall']).parse(pathParam(req, 'action'));
+    const before = new Set(readProviders(req.user!.id).map(source => source.id));
     await comics.changeExtension(pathParam(req, 'pkg'), action);
-    res.json({ sources: readProviders(req.user!.id).filter(source => extensionProviderId(source.id)) });
+    // A new install comes switched on in English (or all-languages if it has no English one). Sources like
+    // MANGA Plus install one copy per language, and the others stay off so search isn't full of Spanish, French…
+    let enabled: string[] = [];
+    if (action === 'install') {
+      const fresh = readProviders(req.user!.id).filter(source => extensionProviderId(source.id) && !before.has(source.id));
+      const pick = fresh.filter(source => source.language === 'en');
+      for (const source of pick.length ? pick : fresh.filter(source => source.language === 'all' || source.languages?.includes('all'))) {
+        db.prepare('INSERT INTO provider_settings VALUES(?,?,?) ON CONFLICT(user_id,provider_id) DO UPDATE SET data_json=excluded.data_json')
+          .run(req.user!.id, source.id, JSON.stringify({ enabled: true, priority: source.priority ?? 50, language: 'en' }));
+        enabled.push(source.name);
+      }
+    }
+    res.json({ sources: readProviders(req.user!.id).filter(source => extensionProviderId(source.id)), enabled });
   });
   app.post('/api/extensions/sources/:id/uninstall', async (req, res) => {
     sourceOwner(req);

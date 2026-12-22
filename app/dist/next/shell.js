@@ -657,7 +657,7 @@
             h('span', { class: 'suite-row-txt' }, h('b', {}, x.name), h('span', {}, `${x.lang} · v${x.versionName}${x.obsolete ? ' · no longer maintained' : ''}`)),
             x.installed && x.hasUpdate ? action('Update', () => api(`/api/extensions/${encodeURIComponent(x.pkgName)}/update`, { method: 'POST' })) : null,
             x.installed ? action('Remove', () => api(`/api/extensions/${encodeURIComponent(x.pkgName)}/uninstall`, { method: 'POST' }), true)
-              : action('Install', () => api(`/api/extensions/${encodeURIComponent(x.pkgName)}/install`, { method: 'POST' })))));
+              : action('Install', async () => { const r = await api(`/api/extensions/${encodeURIComponent(x.pkgName)}/install`, { method: 'POST' }); if (r?.enabled?.length) setTimeout(() => toast(`Installed and turned on: ${r.enabled.join(', ')} (English). Other languages are off in Your sources.`), 1200); }))));
           if (!r.extensions.length && reset) list.replaceChildren(h('div', { class: 'suite-row' }, h('span', { class: 'hint' }, 'No sources match.')));
           more.hidden = !r.hasMore;
         } else {
