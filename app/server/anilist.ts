@@ -238,6 +238,8 @@ export function createAniList(db: DB, dataDir: string, production: boolean, _ori
       configured: !!clientId(),
       canConfigure: canConfigure(req),
       ...(canConfigure(req) ? {clientId:clientId(),redirectUri:redirectUri(req)} : {}),
+      setUp: !!clientId(),
+      friendCopy: !!process.env.SEKAI_INSTANCE,
       connected: !!row && Number(row.expires_at) > Date.now(),
       expiresAt: row?.expires_at,
       reconnect: !!row,
@@ -262,7 +264,7 @@ export function createAniList(db: DB, dataDir: string, production: boolean, _ori
   });
   router.post('/connect', (req, res) => {
     const id = clientId();
-    if (!id) throw new TrackingError('The application owner has not configured the AniList client ID.');
+    if (!id) throw new TrackingError(process.env.SEKAI_INSTANCE ? 'AniList isn\'t set up on your Sekai yet. Ask the person who runs your Sekai to turn it on.' : 'AniList isn\'t set up yet. Add your AniList client ID on the old Settings page, opened on the server itself.');
     const redirect = redirectUri(req);
     if (new URL(redirect).origin !== `${req.protocol}://${req.get('host')}`) throw new TrackingError('Open OmniReader at its registered AniList callback address to connect.');
     const state = randomBytes(32).toString('hex');

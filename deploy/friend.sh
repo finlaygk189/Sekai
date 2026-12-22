@@ -8,6 +8,7 @@
 #   sudo sekai-friend remove alex     stop alex's Sekai (their data is kept; add it to delete it too)
 #   sudo sekai-friend move alex       give alex a new link that can't clash with Yotei, Kintore, Tabi or the hub
 #   sudo sekai-friend link alex tabi  put a Tabi button in alex's Sekai menu (or kintore; add "off" to take it away)
+#   sudo sekai-friend anilist alex    let alex connect AniList (shows what to make on AniList, then asks for its ID)
 #
 # The first run also installs the `sekai-friend` command, so `sudo bash /opt/sekai/deploy/friend.sh add alex` works too.
 set -euo pipefail
@@ -130,6 +131,12 @@ move() {
   systemctl restart "sekai-friend@$name"
   say "Moved $name's Sekai"
   echo "New link:  https://$host:$https   (send it to $name; their old link now belongs to another app)"
+  if [ -f "$FRIENDS/$name/data/anilist-app.json" ]; then
+    sed -i "s#\"redirectUri\":\"[^\"]*\"#\"redirectUri\":\"https://$host:$https/anilist/callback\"#" "$FRIENDS/$name/data/anilist-app.json"
+    systemctl restart "sekai-friend@$name"
+    echo "AniList: change the Redirect URL of \"Sekai ($name)\" at https://anilist.co/settings/developer to"
+    echo "         https://$host:$https/anilist/callback"
+  fi
   echo "Then run the setup for the app that uses $old again (Yotei 8443, Kintore 8445, Tabi 8446) so it gets its address back."
 }
 
@@ -151,12 +158,36 @@ link() {
   else say "$name's Sekai now has a $label button (in the sidebar, and under More on a phone)."; fi
 }
 
+# AniList sends people back to one address per AniList app, so each friend's Sekai needs its own
+# (made in your AniList settings under Developer). Their AniList login stays theirs; you never see it.
+anilist() {
+  local name=$1 id=${2:-} cb; valid "$name"; [ -f "$FRIENDS/$name.env" ] || die "$name doesn't have a Sekai."
+  cb="$(envval "$name" APP_ORIGIN)/anilist/callback"
+  if [ -z "$id" ]; then
+    say "Turn on AniList for $name's Sekai"
+    echo "1. Open https://anilist.co/settings/developer and press Create New Client."
+    echo "2. Name:          Sekai ($name)"
+    echo "   Redirect URL:  $cb"
+    echo "3. Save, then copy the number under ID."
+    echo
+    [ -t 0 ] || die "Then run:  sudo sekai-friend anilist $name <ID>"
+    read -rp "Paste the ID here: " id
+  fi
+  [[ "$id" =~ ^[1-9][0-9]{0,19}$ ]] || die "That doesn't look like an AniList client ID (it's just a number, like 12345)."
+  mkdir -p "$FRIENDS/$name/data"
+  printf '{"clientId":"%s","redirectUri":"%s"}' "$id" "$cb" > "$FRIENDS/$name/data/anilist-app.json"
+  chown "$OWNER" "$FRIENDS/$name/data/anilist-app.json"; chmod 600 "$FRIENDS/$name/data/anilist-app.json"
+  systemctl restart "sekai-friend@$name"
+  say "AniList is on for $name. They can connect it now: Settings, AniList, Connect."
+}
+
 case "${1:-}" in
+  anilist) anilist "${2:-}" "${3:-}" ;;
   link) link "${2:-}" "${3:-}" "${4:-}" ;;
   add) add "${2:-}" ;;
   list) list ;;
   password) valid "${2:-}"; [ -f "$FRIENDS/$2.env" ] || die "$2 doesn't have a Sekai."; setpass "$2"; systemctl restart "sekai-friend@$2" ;;
   remove) remove "${2:-}" "${3:-}" ;;
   move) move "${2:-}" ;;
-  *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac

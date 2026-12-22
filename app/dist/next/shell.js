@@ -834,6 +834,12 @@
     const draw = async () => {
       let st;
       try { st = await api('/api/anilist/status'); } catch (e) { wrap.replaceChildren(h('p', { class: 'hint' }, e.message)); return; }
+      if (!st.connected && st.setUp === false) {
+        wrap.replaceChildren(h('p', { class: 'hint' }, st.friendCopy
+          ? "AniList isn't turned on for your Sekai yet. Ask the person who runs your Sekai to set it up; then come back here and connect."
+          : "AniList isn't set up yet. On the server, add an AniList client ID on the old Settings page."));
+        return;
+      }
       if (!st.connected) {
         wrap.replaceChildren(h('p', { class: 'hint' }, st.reconnect ? 'Your AniList login has run out. Connect again to keep your lists in step.' : 'Connect AniList to keep your manga list, chapters read and scores in step, and to see your anime list in Anime.'),
           h('a', { class: 'primary', href: '/settings' }, st.reconnect ? 'Reconnect on the old Settings page' : 'Connect on the old Settings page'),
