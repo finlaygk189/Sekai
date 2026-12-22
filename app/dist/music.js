@@ -53,7 +53,7 @@
     const verifier = b64url(crypto.getRandomValues(new Uint8Array(48)));
     const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
     const state = b64url(crypto.getRandomValues(new Uint8Array(16)));
-    localStorage.setItem(PKCE_KEY, JSON.stringify({ verifier, state, back: location.pathname + location.search }));
+    localStorage.setItem(PKCE_KEY, JSON.stringify({ verifier, state, back: location.pathname + location.search + location.hash }));
     location.assign('https://accounts.spotify.com/authorize?' + new URLSearchParams({
       response_type: 'code', client_id: cfg.clientId, scope: SCOPES, redirect_uri: REDIRECT,
       code_challenge_method: 'S256', code_challenge: challenge, state,
@@ -623,7 +623,7 @@
     if (!v) return null;
     const vr = v.getBoundingClientRect();
     let best = null, area = 0;
-    for (const im of v.querySelectorAll('.reader-comic img')) {
+    for (const im of v.querySelectorAll('.reader-comic img, img[data-i]')) {  // old reader, new look
       if (!im.complete || !im.naturalWidth) continue;
       const r = im.getBoundingClientRect();
       const seen = Math.max(0, Math.min(r.bottom, vr.bottom) - Math.max(r.top, vr.top));
@@ -914,16 +914,16 @@
 
   /* ---------- follow the reader ---------- */
   function readerTitle() {
-    const m = location.pathname.match(/^\/read\/([^/]+)\//);
+    const m = location.pathname.match(/^\/read\/([^/]+)\//) || location.hash.match(/^#\/read\/([^/]+)\//);  // old reader, new look
     if (!m) return null;
-    const bar = document.querySelector('.reader-topbar');
+    const bar = document.querySelector('.reader-topbar, .reader .r-titles');
     const name = (bar?.innerText || '').split('\n').map(s => s.trim()).find(s => s.length > 1) || '';
     return { id: decodeURIComponent(m[1]), name };
   }
   let lastReader = null;
   function sync() {
     const reader = document.querySelector('.reader');
-    const comic = !!reader?.querySelector('.reader-viewport .reader-comic');
+    const comic = !!reader?.querySelector('.reader-viewport .reader-comic, .reader-viewport img[data-i]');
     btn.classList.toggle('om-hidden', !comic);
     if (!comic) panel.classList.toggle('om-hidden', true); // toggle(force) leaves the attribute alone when unchanged
     const t = comic ? readerTitle() : null;
@@ -940,7 +940,7 @@
       const cs = getComputedStyle(reader);
       for (const v of ['--r-surface', '--r-border', '--r-text', '--r-muted', '--r-accent']) for (const el of [btn, panel, corner]) el.style.setProperty(v, cs.getPropertyValue(v));
     }
-    btn.style.opacity = reader?.classList.contains('reader-controls-hidden') && !st.playingMood ? '0.35' : '1';
+    btn.style.opacity = (reader?.classList.contains('reader-controls-hidden') || reader?.classList.contains('r-hide')) && !st.playingMood ? '0.35' : '1';
   }
 
   async function start() {

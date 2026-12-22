@@ -19,6 +19,10 @@
 
   let running = false, raf = 0, last = 0, carry = 0, holdUntil = 0, capturing = null;
   const viewport = () => document.querySelector('.reader .reader-viewport');
+  // The old reader scrolls its own box; the new look scrolls the page itself.
+  const scroller = () => { const v = viewport(); if (!v) return null; const oy = getComputedStyle(v).overflowY; return (oy === 'auto' || oy === 'scroll') && v.scrollHeight > v.clientHeight + 2 ? v : document.scrollingElement; };
+  // Paged layouts (one or two pages at a time) have nothing to scroll.
+  const paged = () => !!document.querySelector('.reader .reader-viewport .r-pages');
   const keyLabel = k => k === ' ' ? 'Space' : k.length === 1 ? k.toUpperCase() : k;
 
   /* ---------- UI ---------- */
@@ -111,7 +115,7 @@
     if (t >= holdUntil && dt > 0) {
       carry += cfg.speed * dt;
       const whole = Math.trunc(carry);
-      if (whole) { v.scrollTop += whole; carry -= whole; }
+      if (whole) { scroller().scrollTop += whole; carry -= whole; }
     } else carry = 0;
     raf = requestAnimationFrame(frame);
   };
@@ -168,7 +172,7 @@
   let lastReader = null;
   const sync = () => {
     const reader = document.querySelector('.reader');
-    const show = !!(reader && viewport() && !reader.querySelector('.reader-pdf-viewport'));
+    const show = !!(reader && viewport() && !reader.querySelector('.reader-pdf-viewport, .r-pdf') && !paged());
     root.classList.toggle('om-hidden', !show);
     if (!show && running) stop();
     if (reader && reader !== lastReader) {
@@ -177,7 +181,7 @@
       for (const v of ['--r-surface', '--r-border', '--r-text', '--r-muted', '--r-accent']) root.style.setProperty(v, cs.getPropertyValue(v));
     }
     // Fade the button while the reader's own controls are hidden.
-    const hiddenNow = !!reader?.classList.contains('reader-controls-hidden');
+    const hiddenNow = !!(reader?.classList.contains('reader-controls-hidden') || reader?.classList.contains('r-hide'));
     $('.om-row').style.opacity = hiddenNow && panel.hidden && !running ? '0.35' : '1';
   };
   const mount = () => {
