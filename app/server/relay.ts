@@ -114,13 +114,22 @@ export function serverRelay(dataDir: string, apply: (proxy: { host: string; port
       reachable = !!fresh && await canReach(fresh);
       const want = enabled() && reachable && key() ? fresh : null;
       // Leave the PC only once it's been gone a couple of minutes, so a blip doesn't restart the engine.
-      if (want === active || (!want && active && pc && Date.now() - pc.at < 150_000 && enabled())) return;
-      const [host, port] = (want || ':').split(':');
-      await apply(want ? { host, port: Number(port), username: 'sekai', password: relayPassword(key()) } : null);
-      active = want; lastError = null;
+      if (!(want === active || (!want && active && pc && Date.now() - pc.at < 150_000 && enabled()))) {
+        const [host, port] = (want || ':').split(':');
+        await apply(want ? { host, port: Number(port), username: 'sekai', password: relayPassword(key()) } : null);
+        active = want; lastError = null;
+      }
     } catch (error: any) { lastError = error?.message || 'Couldn\'t switch.'; }
-    finally { busy = false; }
+    finally { busy = false; publish(); }
   }
+  // Friends' copies on this server that you've let share it (sudo sekai-friend relay <name> on) read this file.
+  const publish = () => {
+    try {
+      const [host, port] = (active || ':').split(':');
+      writeFileSync(join(dataDir, 'relay-active.json'), JSON.stringify({ at: Date.now(),
+        proxy: active ? { host, port: Number(port), username: 'sekai', password: relayPassword(key()) } : null }), { mode: 0o600 });
+    } catch { /* read-only data folder: friends just go direct */ }
+  };
   const timer = setInterval(() => { void check(); }, 20_000); timer.unref();
   const router = Router();
   router.get('/', (_req, res) => res.json({ enabled: enabled(), pc: pc ? { address: pc.address, seen: Date.now() - pc.at, reachable } : null, active: !!active, error: lastError }));
@@ -138,4 +147,26 @@ export function serverRelay(dataDir: string, apply: (proxy: { host: string; port
     },
     close: () => clearInterval(timer),
   };
+}
+
+/** A friend's copy on the same server: use whatever route your own Sekai is using (your PC's internet), if you've allowed it. */
+export function friendRelay(ownerDataDir: string, apply: (proxy: { host: string; port: number; username: string; password: string } | null) => Promise<void>) {
+  let current = '', busy = false;
+  async function check() {
+    if (busy) return;
+    busy = true;
+    try {
+      let proxy = null;
+      try {
+        const d = JSON.parse(readFileSync(join(ownerDataDir, 'relay-active.json'), 'utf8'));
+        if (Date.now() - Number(d.at) < 120_000 && d.proxy?.host && /^100\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(d.proxy.host)) proxy = d.proxy;
+      } catch { /* your Sekai isn't sharing right now */ }
+      const key = proxy ? `${proxy.host}:${proxy.port}:${proxy.password}` : '';
+      if (key !== current) { await apply(proxy); current = key; }
+    } catch { /* try again next time */ }
+    finally { busy = false; }
+  }
+  void check();
+  const timer = setInterval(() => { void check(); }, 20_000); timer.unref();
+  return { close: () => clearInterval(timer), active: () => !!current };
 }

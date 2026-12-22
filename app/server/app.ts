@@ -22,7 +22,7 @@ import { createPhoneAlerts } from './phone-alerts';
 import { traktRoutes } from './trakt';
 import { serverMode, sekaiInstance, installServerGate, installImport, installUpdater, buildExport } from './server-mode';
 import { discordRoutes } from './discord';
-import { pcRelay, serverRelay } from './relay';
+import { friendRelay, pcRelay, serverRelay } from './relay';
 import { langRoutes } from './lang';
 import { langVersionRoutes } from './lang-versions';
 import { createRatingsService, preferLiveRating } from './ratings';
@@ -416,10 +416,17 @@ export function createApp(options: AppOptions = {}) {
   app.use('/api/stats', statsRoutes(db));
   // Sekai: the PC can lend its home internet to the server's comic engine (server/relay.ts).
   const pcRelayServer = serverMode() ? null : pcRelay(dataDir);
-  const relay = serverMode() ? serverRelay(dataDir, async proxy => {
+  const friendCopy = serverMode() && !!process.env.SEKAI_INSTANCE;
+  const relay = serverMode() && !friendCopy ? serverRelay(dataDir, async proxy => {
     setComicRelay(proxy);
     if (comics.runtime.configured) await comics.restart();
   }) : null;
+  // A friend's copy can use the same route as yours (your PC's internet) once you allow it: sudo sekai-friend relay <name> on
+  const shared = friendCopy && process.env.SEKAI_SHARE_RELAY === '1' && process.env.SEKAI_OWNER_DATA ? friendRelay(process.env.SEKAI_OWNER_DATA, async proxy => {
+    setComicRelay(proxy);
+    if (comics.runtime.configured) await comics.restart();
+  }) : null;
+  if (friendCopy) app.get('/api/relay', (_req, res) => { res.json({ friend: true, sharing: !!shared, active: !!shared?.active() }); });
   if (relay) app.use('/api/relay', relay.router);
   const discord = discordRoutes(db, dataDir, req => loopback(req.socket.remoteAddress) && (!app.locals.phoneAccess || app.locals.phoneAccess.isLocalControl(req)), serverMode(),
     { address: () => pcRelayServer?.address() ?? null, seen: address => relay?.seen(address) });

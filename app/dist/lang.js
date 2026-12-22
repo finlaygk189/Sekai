@@ -529,6 +529,12 @@
     box.className = 'settings-card om-relay';
     const ago = ms => ms == null ? '' : ms < 90_000 ? 'just now' : `${Math.round(ms / 60_000)} min ago`;
     const draw = (msg = '') => {
+      if (st.friend) {  // a friend's copy: it follows the owner's Sekai, if they've allowed it
+        box.innerHTML = `<h2>Blocked sources</h2>
+          <p class="settings-description">Some manga sites (MangaFire, some raw sites) refuse servers outright. ${st.sharing ? 'Your Sekai reaches them the same way as the server owner\'s, through their home internet, whenever their PC is on.' : 'Your Sekai connects to sources directly, so those sites may not load. Ask the person who runs your Sekai to switch on sharing for you.'}</p>
+          ${st.sharing ? `<p class="st ${st.active ? 'ok' : ''}">${st.active ? '● Going through their PC now' : '● Their PC is off: sources connect directly for now'}</p>` : ''}`;
+        return;
+      }
       box.innerHTML = `<h2>Blocked sources</h2>
         <p class="settings-description">Some manga sites (MangaFire, some raw sites) refuse servers outright. With this on, your server reaches sources through your PC's home internet whenever the PC is on with Sekai and Tailscale running and the bridge link pasted (Settings → Discord). When the PC is off, sources go back to connecting directly. Each switch restarts the comic engine, so reading pauses for about half a minute.</p>
         <label class="ck"><input type="checkbox" data-relay ${st.enabled ? 'checked' : ''}> Use my PC's internet for manga sources</label>

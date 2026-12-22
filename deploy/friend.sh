@@ -9,6 +9,7 @@
 #   sudo sekai-friend move alex       give alex a new link that can't clash with Yotei, Kintore, Tabi or the hub
 #   sudo sekai-friend link alex tabi  put a Tabi button in alex's Sekai menu (or kintore; add "off" to take it away)
 #   sudo sekai-friend anilist alex    let alex connect AniList (shows what to make on AniList, then asks for its ID)
+#   sudo sekai-friend relay alex on   alex's blocked sources (MangaFire…) go through your PC too, like yours (off to stop)
 #
 # The first run also installs the `sekai-friend` command, so `sudo bash /opt/sekai/deploy/friend.sh add alex` works too.
 set -euo pipefail
@@ -181,7 +182,23 @@ anilist() {
   say "AniList is on for $name. They can connect it now: Settings, AniList, Connect."
 }
 
+# Sites like MangaFire refuse this server. Your Sekai reaches them through your PC's home internet
+# (Settings › Blocked sources); this lets a friend's copy use the same route whenever yours is.
+relay() {
+  local name=$1 state=${2:-on}; valid "$name"; [ -f "$FRIENDS/$name.env" ] || die "$name doesn't have a Sekai."
+  sed -i '/^SEKAI_SHARE_RELAY=/d; /^SEKAI_OWNER_DATA=/d' "$FRIENDS/$name.env"
+  case "$state" in
+    on) printf 'SEKAI_SHARE_RELAY=1\nSEKAI_OWNER_DATA=%s\n' "$DIR/data" >> "$FRIENDS/$name.env"
+        systemctl restart "sekai-friend@$name"
+        say "$name's blocked sources now go through your PC whenever yours do."
+        echo "That needs 'Use my PC's internet for manga sources' on in your Sekai (Settings › Blocked sources), and your PC on." ;;
+    off) systemctl restart "sekai-friend@$name"; say "$name's Sekai connects to sources directly again." ;;
+    *) die "On or off?  sudo sekai-friend relay $name on" ;;
+  esac
+}
+
 case "${1:-}" in
+  relay) relay "${2:-}" "${3:-}" ;;
   anilist) anilist "${2:-}" "${3:-}" ;;
   link) link "${2:-}" "${3:-}" "${4:-}" ;;
   add) add "${2:-}" ;;
@@ -189,5 +206,5 @@ case "${1:-}" in
   password) valid "${2:-}"; [ -f "$FRIENDS/$2.env" ] || die "$2 doesn't have a Sekai."; setpass "$2"; systemctl restart "sekai-friend@$2" ;;
   remove) remove "${2:-}" "${3:-}" ;;
   move) move "${2:-}" ;;
-  *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac
