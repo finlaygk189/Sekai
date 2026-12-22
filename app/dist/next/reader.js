@@ -214,7 +214,7 @@
       };
       // Pages load a few at a time, in order, so a long chapter doesn't ask the server for everything at once.
       // A page that fails retries quietly (longer waits when the server's busy), then says why with a Retry button.
-      let failed = 0, banner = null, active = 0;
+      let failed = 0, banner = null, active = 0, note = null;
       const queue = [];
       const pump = () => {
         while (active < 4 && queue.length) {
@@ -233,6 +233,7 @@
           el('button', { type: 'button', onclick: (e) => { e.stopPropagation(); box.remove(); im.dataset.tries = '1'; again(im); } }, 'Retry'));
         im.style.display = 'none'; im.before(box);
         if (++failed === 3 && !banner) {
+          note?.remove(); note = null;
           banner = el('div', { class: 'r-page-fail r-fail-banner' }, el('b', {}, 'Pages aren\'t loading from this source'),
             el('span', {}, `${why} If this source is one that blocks servers (MangaFire, for example), check Settings › Blocked sources. Otherwise try the chapter from another source on the series' page.`),
             el('button', { type: 'button', onclick: (e) => { e.stopPropagation(); banner.remove(); banner = null; failed = 0; vp.querySelectorAll('.r-page-fail').forEach((x) => x.remove());
@@ -249,13 +250,19 @@
         catch { why = 'Couldn\'t reach Sekai.'; }
         if (!why) { again(im); return; }  // it came through this time
         const busy = status === 429 && !/keep failing/.test(why);
+        if (!banner) {  // say what's wrong straight away, while it keeps trying
+          if (!note) { note = el('div', { class: 'r-page-note', role: 'status' }); vp.prepend(note); }
+          if (!busy || !note.textContent) note.textContent = `Some pages are having trouble: ${why} Still trying…`;
+        }
         if (tries < (busy ? 6 : 2)) { setTimeout(() => again(im), busy ? 2000 * tries : 2000); return; }
         showFail(im, i, why);
       };
       const img = (p, i, eager) => {
         const im = el('img', { alt: `Page ${i + 1}`, decoding: 'async', draggable: 'false', referrerpolicy: 'no-referrer',
           width: p.width || null, height: p.height || null, 'data-i': i,
-          onload: (e) => settle(e.currentTarget), onerror: (e) => { void pageFailed(e.currentTarget, i); } });
+          onload: (e) => { const x = e.currentTarget; x.alt = `Page ${i + 1}`; settle(x);
+            if (note && ![...vp.querySelectorAll('img[data-i]')].some((y) => y.dataset.tries && !(y.complete && y.naturalWidth))) { note.remove(); note = null; } },
+          onerror: (e) => { e.currentTarget.alt = ''; void pageFailed(e.currentTarget, i); } });  // no broken-image icon while it retries
         load(im, false);  // in page order
         return im;
       };
