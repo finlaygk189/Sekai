@@ -359,3 +359,10 @@ html:has(body.reading) { background: #000; }
   .book-grid { grid-template-columns: repeat(auto-fill, minmax(184px, 1fr)); }
 }
 .offline-note { margin: 0 0 12px; padding: 9px 12px; border-radius: 12px; background: var(--surface-raised); color: var(--muted); font-size: 13px; font-weight: 600; }
+
+/* A page that didn't load, and the note when several haven't */
+.r-page-fail { display: flex; flex-direction: column; align-items: center; gap: 8px; width: min(100%, 900px); margin: 0 auto; padding: 28px 20px; min-height: 160px; justify-content: center;
+  text-align: center; background: rgba(127,127,127,.1); border-radius: 12px; font-size: 14px; color: inherit; }
+.r-page-fail span { opacity: .8; max-width: 520px; line-height: 1.45; }
+.r-page-fail button { min-height: 40px; padding: 0 18px; border-radius: 10px; border: 1px solid rgba(127,127,127,.4); background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+.r-fail-banner { margin-bottom: 12px; border: 1px solid rgba(210,69,58,.5); }

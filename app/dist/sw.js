@@ -1,5 +1,5 @@
 /* Public app shell only. Private JSON is cached explicitly, per account, in IndexedDB. */
-const SHELL = 'omnireader-shell-64f99da4d6b7b58b-pan44';
+const SHELL = 'omnireader-shell-64f99da4d6b7b58b-pan45';
 const DOWNLOAD_PREFIX = 'omnireader-downloads-';
 const READER_ASSETS = ["/assets/AppUpdatePanel-jacks03.js","/assets/PdfReader-jacks03.js","/assets/index-jacks07.js","/assets/pdf.worker.min-CIqJB0yW.mjs"];
 const SHELL_FILES = [...READER_ASSETS, '/', '/boot.js', '/dock.js', '/autoscroll.js', '/free-pan.js', '/panels.js', '/music.js', '/music-worker.js', '/jacks-nav.js', '/suite.js', '/suite.css', '/suite-sekai.css', '/stats.js', '/anime.js', '/updates.js', '/library-sync.js', '/extras.js', '/calendar.js', '/offline.js', '/youtube-tab.js', '/library-all.js', '/games.js', '/discord.js', '/films.js', '/friends.js', '/wrapped.js', '/jacks-yotei.js', '/upnext.js', '/readlists.js', '/palette.js', '/lang.js', '/manifest.webmanifest', '/icon.svg', '/icons/icon-192.png', '/icons/icon-512.png', '/fonts/literata/Literata.woff2',

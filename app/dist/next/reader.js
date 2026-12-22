@@ -212,8 +212,27 @@
         vp.style.setProperty('--zoom', `${prefs.zoom / 100}`); vp.style.setProperty('--gap', `${prefs.pageGap}px`);
         vp.dataset.fit = prefs.fit; vp.dataset.mode = prefs.comicMode; vp.dataset.dir = prefs.direction;
       };
+      // A page that won't load says why (the server's reason) and gets a Retry button, instead of staying a grey block.
+      // It retries once by itself first: the source engine may still be starting, or busy.
+      let failed = 0, banner = null;
+      const again = (im, p) => { im.style.display = ''; im.src = `${p.url}${p.url.includes('?') ? '&' : '?'}r=${Date.now()}`; };
+      const pageFailed = async (im, p, i) => {
+        if (!im.dataset.retried) { im.dataset.retried = '1'; setTimeout(() => again(im, p), 2000); return; }
+        let why = navigator.onLine === false ? 'You\'re offline.' : '';
+        if (!why) try { const r = await fetch(p.url, { credentials: 'include', cache: 'no-store' }); why = r.ok ? 'It came through on a second try. Tap Retry.' : ((await r.json().catch(() => null))?.error?.message || `The server answered ${r.status}.`); } catch { why = 'Couldn\'t reach Sekai.'; }
+        im.previousElementSibling?.classList?.contains('r-page-fail') && im.previousElementSibling.remove();
+        const box = el('div', { class: 'r-page-fail' }, el('b', {}, `Page ${i + 1} didn't load`), el('span', {}, why),
+          el('button', { type: 'button', onclick: (e) => { e.stopPropagation(); box.remove(); delete im.dataset.retried; im.dataset.retried = '1'; again(im, p); } }, 'Retry'));
+        im.style.display = 'none'; im.before(box);
+        if (++failed === 3 && !banner) {
+          banner = el('div', { class: 'r-page-fail r-fail-banner' }, el('b', {}, 'Pages aren\'t loading from this source'),
+            el('span', {}, `${why} If this source is one that blocks servers (MangaFire, for example), check Settings › Blocked sources. Otherwise try the chapter from another source on the series' page.`),
+            el('button', { type: 'button', onclick: (e) => { e.stopPropagation(); banner.remove(); banner = null; failed = 0; vp.querySelectorAll('.r-page-fail').forEach((b) => b.remove()); vp.querySelectorAll('img[data-i]').forEach((x) => { if (x.style.display === 'none') again(x, pages[Number(x.dataset.i)]); }); } }, 'Retry all'));
+          vp.prepend(banner);
+        }
+      };
       const img = (p, i, eager) => el('img', { src: p.url, alt: `Page ${i + 1}`, loading: eager ? 'eager' : 'lazy', decoding: 'async', draggable: 'false', referrerpolicy: 'no-referrer',
-        width: p.width || null, height: p.height || null, 'data-i': i });
+        width: p.width || null, height: p.height || null, 'data-i': i, onerror: (e) => { void pageFailed(e.currentTarget, p, i); } });
       if (!pages.length) vp.append(el('p', { class: 'r-error' }, 'This chapter has no pages.'));
       const drawComic = () => {
         fitStyle(); cleanupMode?.(); vp.replaceChildren();
@@ -228,7 +247,7 @@
           const pos = max > 0 ? scrollY / max : 1;
           const mid = innerHeight / 2;
           let page = 0;
-          for (const im of imgs) { if (im.getBoundingClientRect().top < mid) page = Number(im.dataset.i); else break; }
+          for (const im of imgs) { const at = im.style.display === 'none' && im.previousElementSibling ? im.previousElementSibling : im; if (at.getBoundingClientRect().top < mid) page = Number(im.dataset.i); else break; }
           slider.value = String(Math.round(pos * 100)); where.textContent = `${page + 1} / ${pages.length}`;
           record(pos, page);
           if (scrollY > lastY + 30) bars(false); else if (scrollY < lastY - 60) bars(true);
