@@ -84,10 +84,14 @@
             <button type="button" class="btn main" data-act="read-next">${next.link ? 'Read in Marvel' : 'Find in Marvel'}</button>
             <button type="button" class="btn" data-act="done-next">Done, next issue</button></div>` : `<p class="big">All read. Nice.</p>`}
           <label class="sw"><input type="checkbox" data-act="skipopt" ${l.skipOptional ? 'checked' : ''}> Skip the optional issues</label>
-          <p class="muted">The pages open in Marvel's app; tick each one off here when you've read it. Every issue already links straight to its page in Marvel's reader. If one's wrong, tap ⋯ to paste a different link.</p>
+          <p class="muted">The pages open in Marvel's app; tick each one off here when you've read it. ${l.items.every(i => i.link) ? 'Every issue links straight to its page in Marvel\'s reader. If one\'s wrong, tap ⋯ to paste a different link.' : 'Tap ⋯ on an issue to save its Marvel link, so Read goes straight to it.'}</p>
         </div>
         <div>${rows.join('')}</div>
-        ${l.custom ? '<button type="button" class="btn" data-act="delete" style="align-self:flex-start;color:var(--danger,#d33)">Delete this list</button>' : ''}
+        ${l.custom ? `<details class="card"><summary style="font-weight:700;cursor:pointer">Add more issues</summary>
+          <p class="muted">One per line, added to the end. Paste Marvel links and their names are filled in.</p>
+          <textarea data-more rows="5" placeholder="https://www.marvelcomicsapp.com/viewer/594" style="border-radius:10px;border:1px solid var(--border);background:var(--surface-raised);color:var(--text);padding:10px;font:inherit"></textarea>
+          <button type="button" class="btn main" data-act="addmore" style="align-self:flex-start">Add them</button></details>
+          <button type="button" class="btn" data-act="delete" style="align-self:flex-start;color:var(--danger,#d33)">Delete this list</button>` : ''}
       </div>`;
     };
     draw();
@@ -104,7 +108,17 @@
         else if (act === 'skip') { e.preventDefault(); openLinkFor.delete(it.id); await save(it, { skipped: !it.skipped }); }
         else if (act === 'read-next') { await api(`/api/readlists/${encodeURIComponent(l.id)}`, { method: 'PUT', body: { started: true } }); openIssue(l.next); }
         else if (act === 'done-next') { const was = l.next; await save(was, { done: true }); toast(l.next ? `Next: ${l.next.label}` : 'That\'s the whole list.'); }
-        else if (act === 'delete') { if (confirm(`Delete ${l.name}?`)) { await api(`/api/readlists/${encodeURIComponent(l.id)}`, { method: 'DELETE' }); window.omViews.go('/readlists'); } }
+        else if (act === 'addmore') {
+          const lines = root.querySelector('[data-more]').value.split('\n').map(x => x.trim()).filter(Boolean);
+          if (!lines.length) { toast('Paste or type at least one issue.'); return; }
+          b.disabled = true; b.textContent = lines.some(x => /marvelcomicsapp\.com/i.test(x)) ? 'Looking up names…' : 'Adding…';
+          try {
+            const r = await api(`/api/readlists/${encodeURIComponent(l.id)}/add`, { method: 'POST', body: { items: lines } });
+            toast(`Added ${r.added} issue${r.added === 1 ? '' : 's'}.${r.unnamed ? ` ${r.unnamed} listed by number (couldn't find the name).` : ''}`);
+            l = await api(`/api/readlists/${encodeURIComponent(l.id)}`); draw();
+          } finally { b.disabled = false; b.textContent = 'Add them'; }
+        }
+        else if (act === 'delete') { if (confirm(`Delete ${l.name}?`)) { await api(`/api/readlists/${encodeURIComponent(l.id)}`, { method: 'DELETE' }); window.omViews.go('#/readlists'); } }
       } catch (err) { toast(err.message); }
     });
     root.addEventListener('change', async (e) => {
@@ -126,16 +140,21 @@
         <div class="muted">${l.done} of ${l.total} read${l.next ? ` · next: ${esc(l.next.label)}` : ''}</div>
         <div class="meter"><span style="width:${l.total ? Math.round(100 * l.done / l.total) : 0}%"></span></div></a>`).join('')}
       <details class="card"><summary style="font-weight:700;cursor:pointer">Make your own list</summary>
-        <p class="muted">One issue per line, in reading order. Add "(optional)" to the end of a line to mark it optional.</p>
+        <p class="muted">One issue per line, in reading order. Paste links from Marvel's app or site (the reader or the issue page) and each name is filled in for you; or type a name, or "name | link". Add "(optional)" to the end of a line to mark it optional.</p>
         <input type="text" data-name placeholder="Name, e.g. Hickman's Fantastic Four" style="height:42px;border-radius:10px;border:1px solid var(--border);background:var(--surface-raised);color:var(--text);padding:0 10px">
-        <textarea data-items rows="8" placeholder="Fantastic Four (2008) #570&#10;Fantastic Four (2008) #571" style="border-radius:10px;border:1px solid var(--border);background:var(--surface-raised);color:var(--text);padding:10px;font:inherit"></textarea>
+        <textarea data-items rows="8" placeholder="https://www.marvelcomicsapp.com/viewer/8009&#10;https://www.marvelcomicsapp.com/issues/8010&#10;Fantastic Four (2008) #572" style="border-radius:10px;border:1px solid var(--border);background:var(--surface-raised);color:var(--text);padding:10px;font:inherit"></textarea>
         <button type="button" class="btn main" data-make style="align-self:flex-start">Make the list</button>
       </details></div>`;
     root.querySelector('[data-make]').addEventListener('click', async () => {
       const name = root.querySelector('[data-name]').value.trim();
       const items = root.querySelector('[data-items]').value.split('\n').map(s => s.trim()).filter(Boolean);
       if (!name || !items.length) { toast('Give it a name and at least one issue.'); return; }
-      try { const r = await api('/api/readlists', { method: 'POST', body: { name, items } }); window.omViews.go(`/readlists/${r.id}`); } catch (e) { toast(e.message); }
+      const btn = root.querySelector('[data-make]'); btn.disabled = true; btn.textContent = items.some(x => /marvelcomicsapp\.com/i.test(x)) ? 'Looking up names…' : 'Making it…';
+      try {
+        const r = await api('/api/readlists', { method: 'POST', body: { name, items } });
+        if (r.unnamed) toast(`Couldn't find the name of ${r.unnamed} issue${r.unnamed === 1 ? '' : 's'}; they're listed by number.`);
+        window.omViews.go(`#/readlists/${encodeURIComponent(r.id)}`);
+      } catch (e) { toast(e.message); btn.disabled = false; btn.textContent = 'Make the list'; }
     });
   }
 

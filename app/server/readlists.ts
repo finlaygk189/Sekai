@@ -5,7 +5,7 @@ import { Router, type Request } from 'express';
 import { z } from 'zod';
 import type { DB } from './db';
 
-type Item = { id: string; label: string; section: string; optional?: boolean; note?: string };
+type Item = { id: string; label: string; section: string; optional?: boolean; note?: string; link?: string };
 type List = { id: string; name: string; about: string; source?: string; items: Item[] };
 
 const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
@@ -179,7 +179,7 @@ export function readlistRoutes(db: DB) {
     const marks = new Map((db.prepare('SELECT * FROM jacks_readlist_items WHERE user_id=? AND list_id=?').all(uid, l.id) as any[]).map(r => [String(r.item_id), r]));
     const st: any = db.prepare('SELECT * FROM jacks_readlist_state WHERE user_id=? AND list_id=?').get(uid, l.id) || {};
     const skipOpt = !!st.skip_optional;
-    const items = l.items.map(i => { const m: any = marks.get(i.id); return { ...i, done: !!m?.done_at, doneAt: m?.done_at || null, skipped: !!m?.skipped, link: m?.link || marvelLink(i.id), ownLink: !!m?.link }; });
+    const items = l.items.map(i => { const m: any = marks.get(i.id); return { ...i, done: !!m?.done_at, doneAt: m?.done_at || null, skipped: !!m?.skipped, link: m?.link || i.link || marvelLink(i.id), ownLink: !!m?.link }; });
     const counted = items.filter(i => !(skipOpt && i.optional) && !i.skipped);
     const next = counted.find(i => !i.done) || null;
     return { id: l.id, name: l.name, about: l.about, source: l.source, custom: !BUILT_IN.some(b => b.id === l.id), skipOptional: skipOpt, started: !!st.started_at,
@@ -225,16 +225,69 @@ export function readlistRoutes(db: DB) {
       .run(uid, l.id, new Date().toISOString());
     res.json(view(uid, l));
   });
-  router.post('/', (req: Request, res) => {  // your own list: { name, items: [label or "label (optional)"] }
+  // Your own lists. Each line is an issue: a name ("Fantastic Four (2008) #570"), a Marvel link (its name is looked up),
+  // or "name | link". "(optional)" at the end marks it optional.
+  const LINES = z.array(z.string().trim().min(1).max(400)).min(1).max(300);
+  async function itemsFrom(lines: string[], start: number): Promise<Item[]> {
+    const parsed = lines.map(raw => {
+      const optional = /\(optional\)\s*$/i.test(raw);
+      const line = raw.replace(/\s*\(optional\)\s*$/i, '').trim();
+      const bar = line.lastIndexOf('|');
+      const [label, url] = bar > 0 ? [line.slice(0, bar).trim(), line.slice(bar + 1).trim()] : [line, line];
+      const id = marvelId(url);
+      const link = id ? `${MARVEL_SITE}/viewer/${id}` : (/^https:\/\/\S+$/.test(url) && url !== label ? url : undefined);
+      return { optional, label: id && label === url ? '' : label, id, link };
+    });
+    const names = await marvelTitles(parsed.filter(p => !p.label && p.id).map(p => p.id!));
+    return parsed.map((p, i) => ({ id: `i${start + i}`, section: '', optional: p.optional, link: p.link,
+      label: (p.label || names.get(p.id!) || `Marvel issue ${p.id}`).slice(0, 120) }));
+  }
+  const MARVEL_SITE = 'https://www.marvelcomicsapp.com';
+  const marvelId = (s: string) => s.match(/^https?:\/\/(?:www\.)?marvelcomicsapp\.com\/(?:viewer|issues)\/(\d{1,9})\b/i)?.[1] || null;
+  db.exec('CREATE TABLE IF NOT EXISTS jacks_marvel_titles(id TEXT PRIMARY KEY, title TEXT NOT NULL)');
+  const unescape = (s: string) => s.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#x27;|&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+  async function marvelTitles(ids: string[]) {  // issue names from Marvel's public catalogue page (its page title), remembered
+    const out = new Map<string, string>(), want = [...new Set(ids)];
+    for (const id of want) { const r: any = db.prepare('SELECT title FROM jacks_marvel_titles WHERE id=?').get(id); if (r) out.set(id, String(r.title)); }
+    const todo = want.filter(id => !out.has(id));
+    const base = process.env.SEKAI_MARVEL_BASE || MARVEL_SITE;
+    for (let i = 0; i < todo.length; i += 4) {  // a few at a time, to be gentle on their site
+      await Promise.all(todo.slice(i, i + 4).map(async id => {
+        try {
+          const r = await fetch(`${base}/issues/${id}`, { signal: AbortSignal.timeout(8000), headers: { 'User-Agent': 'Sekai reading list (personal use)' } });
+          if (!r.ok) return;
+          const html = (await r.text()).slice(0, 200000);
+          const m = html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i) || html.match(/<title>([^<]+?)(?:\s+-\s+Marvel Comics App)?<\/title>/i);
+          const title = m && unescape(m[1]).trim();
+          if (title && !/^(Marvel Comics App|Viewer)/i.test(title)) {
+            out.set(id, title.slice(0, 120));
+            db.prepare('INSERT OR REPLACE INTO jacks_marvel_titles(id,title) VALUES(?,?)').run(id, title.slice(0, 120));
+          }
+        } catch { /* offline or blocked: the line gets a plain name and can be renamed later */ }
+      }));
+    }
+    return out;
+  }
+  router.post('/', async (req: Request, res) => {  // { name, items: [lines] }
     const uid = req.user!.id;
-    const b = z.object({ name: z.string().trim().min(1).max(80), items: z.array(z.string().trim().min(1).max(120)).min(1).max(500) }).parse(req.body);
+    const b = z.object({ name: z.string().trim().min(1).max(80), items: LINES }).parse(req.body);
     const id = `mine-${Date.now().toString(36)}`;
-    const list: List = { id, name: b.name, about: 'Your own list.', items: b.items.map((label, i) => {
-      const optional = /\(optional\)\s*$/i.test(label);
-      return { id: `i${i}`, label: label.replace(/\s*\(optional\)\s*$/i, ''), section: '', optional };
-    }) };
+    const list: List = { id, name: b.name, about: 'Your own list.', items: await itemsFrom(b.items, 0) };
     db.prepare('INSERT INTO jacks_readlist_custom(user_id,list_id,json,created_at) VALUES(?,?,?,?)').run(uid, id, JSON.stringify(list), new Date().toISOString());
-    res.status(201).json({ id });
+    res.status(201).json({ id, unnamed: list.items.filter(i => /^Marvel issue \d+$/.test(i.label)).length });
+  });
+  router.post('/:list/add', async (req: Request, res) => {  // more issues on the end of one of your own lists
+    const uid = req.user!.id;
+    const row: any = db.prepare('SELECT json FROM jacks_readlist_custom WHERE user_id=? AND list_id=?').get(uid, req.params.list);
+    if (!row) return res.status(404).json({ error: { message: 'Only your own lists can have issues added.' } });
+    const b = z.object({ items: LINES }).parse(req.body);
+    const list: List = JSON.parse(String(row.json));
+    const next = list.items.reduce((n, i) => Math.max(n, Number(i.id.slice(1)) + 1 || 0), list.items.length);
+    if (list.items.length + b.items.length > 500) return res.status(400).json({ error: { message: 'A list can have 500 issues at most.' } });
+    const added = await itemsFrom(b.items, next);
+    list.items.push(...added);
+    db.prepare('UPDATE jacks_readlist_custom SET json=? WHERE user_id=? AND list_id=?').run(JSON.stringify(list), uid, list.id);
+    res.json({ added: added.length, unnamed: added.filter(i => /^Marvel issue \d+$/.test(i.label)).length });
   });
   router.delete('/:list', (req: Request, res) => {
     const uid = req.user!.id;
