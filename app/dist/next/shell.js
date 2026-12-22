@@ -571,11 +571,26 @@
     const page = h('div', { class: 'page-enter sources-page' });
     main.append(page);
     const statusBox = h('div'), mineBox = h('div', {}, h('p', { class: 'hint' }, 'Loading…')), addBox = h('div'), autoBox = h('div');
-    page.append(statusBox,
-      h('section', { class: 'block' }, h('div', { class: 'section-heading' }, h('div', {}, h('span', { class: 'eyebrow' }, 'INSTALLED'), h('h2', {}, 'Your sources'))),
-        h('p', { class: 'hint', style: 'margin:-4px 2px 12px' }, 'Search looks in the sources that are on. Turn off ones you don\'t use to make it quicker.'), mineBox),
-      h('section', { class: 'block' }, h('div', { class: 'section-heading' }, h('div', {}, h('span', { class: 'eyebrow' }, 'ADD MORE'), h('h2', {}, 'Find sources'))), addBox),
-      autoBox);
+    // Two tabs, so finding new sources isn't buried under a long list of installed ones.
+    let tab = new URLSearchParams(location.hash.split('?')[1] || '').get('tab') === 'find' ? 'find' : 'mine';
+    const mineFilter = h('input', { type: 'search', placeholder: 'Search your sources', 'aria-label': 'Search your sources' });
+    const mineSec = h('section', { class: 'block' },
+      h('div', { class: 'library-toolbar', style: 'margin-bottom:10px' }, h('div', { class: 'input-icon', html: svg('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>') }, mineFilter)),
+      h('p', { class: 'hint', style: 'margin:0 2px 12px' }, 'Search looks in the sources that are on. Turn off ones you don\'t use to make it quicker.'), mineBox, autoBox);
+    const findSec = h('section', { class: 'block' }, h('p', { class: 'hint', style: 'margin:0 2px 12px' }, 'Search every source you can add, then tap Install.'), addBox);
+    const tabBar = h('div', { class: 'pill-tabs', role: 'tablist', 'aria-label': 'Sources', style: 'margin-bottom:16px' });
+    const drawTab = () => {
+      tabBar.replaceChildren(...[['mine', 'Your sources'], ['find', 'Find sources']].map(([v, l]) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(tab === v), class: tab === v ? 'active' : null,
+        onclick: () => { tab = v; history.replaceState(null, '', `#/sources${v === 'find' ? '?tab=find' : ''}`); drawTab(); } }, l)));
+      mineSec.hidden = tab !== 'mine'; findSec.hidden = tab !== 'find';
+      if (tab === 'find') setTimeout(() => addBox.querySelector('input[type=search]')?.focus({ preventScroll: true }), 0);
+    };
+    page.append(statusBox, tabBar, mineSec, findSec);
+    drawTab();
+    mineFilter.addEventListener('input', () => {
+      const f = mineFilter.value.trim().toLowerCase();
+      for (const row of mineBox.querySelectorAll('.source-row')) row.style.display = f && !row.textContent.toLowerCase().includes(f) ? 'none' : '';
+    });
 
     const drawMine = async () => {
       let providers;
@@ -602,6 +617,7 @@
           } }, 'Remove') : null,
           h('label', { class: 'switch-wrap' }, sw));
       })));
+      if (mineFilter.value) mineFilter.dispatchEvent(new Event('input'));
     };
 
     // The source engine (for manga extensions) can be starting up or stuck.
